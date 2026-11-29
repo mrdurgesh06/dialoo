@@ -84,6 +84,11 @@ export function Empty({ icon = <FolderOpen size={26} aria-hidden="true" />, titl
 }
 
 const sheetStack = [];
+// A sheet that closes in code removes its own history entry with history.back(). The popstate that causes is OURS, not the user pressing Back,
+// and must not close the sheet underneath (e.g. choosing an address used to close the whole "Confirm booking" sheet and land on Explore).
+// Each mark expires after 400 ms, so a back() that never produced a popstate (several sheets closing together, nothing left to go back to) can never swallow a later REAL Back press.
+const ownBackAt = []; let popIsOwn = false;
+if (typeof window !== 'undefined') window.addEventListener('popstate', () => { const now = Date.now(); while (ownBackAt.length && now - ownBackAt[0] > 400) ownBackAt.shift(); popIsOwn = ownBackAt.length > 0; if (popIsOwn) ownBackAt.shift(); }, true);   // capture: runs before every sheet's own handler
 export function Sheet({ open, onClose, title, children, wide, className = '' }) {
   const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
@@ -93,7 +98,7 @@ export function Sheet({ open, onClose, title, children, wide, className = '' }) 
     // the phone's Back button / swipe-back closes the sheet instead of leaving the screen
     window.history.pushState({ dialooSheet: id }, '');
     let poppedByUser = false;
-    const onPop = () => { if (sheetStack[sheetStack.length - 1] === id) { poppedByUser = true; closeRef.current(); } };
+    const onPop = () => { if (popIsOwn) return; if (sheetStack[sheetStack.length - 1] === id) { poppedByUser = true; closeRef.current(); } };
     const esc = (e) => e.key === 'Escape' && closeRef.current();
     window.addEventListener('popstate', onPop); document.addEventListener('keydown', esc);
     document.body.style.overflow = 'hidden';
@@ -101,7 +106,7 @@ export function Sheet({ open, onClose, title, children, wide, className = '' }) 
       window.removeEventListener('popstate', onPop); document.removeEventListener('keydown', esc);
       const i = sheetStack.indexOf(id); if (i >= 0) sheetStack.splice(i, 1);
       if (!sheetStack.length) document.body.style.overflow = '';
-      if (!poppedByUser && window.history.state && window.history.state.dialooSheet === id) window.history.back();
+      if (!poppedByUser && window.history.state && window.history.state.dialooSheet === id) { ownBackAt.push(Date.now()); window.history.back(); }
     };
   }, [open]);
   if (!open) return null;

@@ -80,6 +80,40 @@ export async function run(H) {
   ok('serviceability re-checked right before booking', calls.findIndex((c) => c.u.includes('/serviceability') && c.i > 0) !== -1 && calls.filter((c) => c.u.includes('/serviceability')).length >= 2);
   await unmount(m);
 
+  // ---------- 5b. regression: choosing an address inside the booking sheet must NOT close the booking sheet ----------
+  reset(); H.db.addresses.push({ ...H.db.addresses[0], id: 2, label: 'OFFICE', is_default: false, address_line: '5 Market Rd, Sahaswan, Uttar Pradesh - 243638', locality: 'Market Rd', house_no: '5', landmark: null });
+  let closedCalls = 0;
+  m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => { closedCalls += 1; }} />, USER)); await wait(350);
+  await click(btn('Change address')); await wait(30);
+  ok('address chooser opens on top of the booking sheet', text().includes('Choose service address') && text().includes('Confirm booking'));
+  await click([...document.querySelectorAll('.ac-main')].find((b) => b.textContent.includes('Office'))); await wait(300);
+  ok('booking sheet is NOT asked to close when an address is chosen (no redirect to Explore)', closedCalls === 0, `onClose called ${closedCalls}x`);
+  ok('chooser closed and the chosen address is now shown', !text().includes('Choose service address') && text().includes('Office') && text().includes('5, Market Rd'), 'chooserOpen=' + text().includes('Choose service address') + ' | ' + text().slice(0, 500));
+  await unmount(m);
+
+  // ---------- 5c. the phone's Back button still works, one sheet at a time ----------
+  await wait(500); reset(); let closed2 = 0;
+  m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => { closed2 += 1; }} />, USER)); await wait(350);
+  await click(btn('Change address')); await wait(30);
+  await act(async () => { window.history.back(); }); await wait(120);
+  ok('Back closes only the top sheet (address chooser)', !text().includes('Choose service address') && closed2 === 0, `chooserOpen=${text().includes('Choose service address')} closed=${closed2}`);
+  await act(async () => { window.history.back(); }); await wait(120);
+  ok('a second Back closes the booking sheet', closed2 === 1, `closed=${closed2}`);
+  await unmount(m);
+
+  // ---------- 5d. new / one-time address from inside the booking sheet also keeps the booking sheet open ----------
+  await wait(500); reset(); let closed3 = 0;
+  m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => { closed3 += 1; }} />, USER)); await wait(350);
+  await click(btn('Change address')); await wait(30);
+  await click(btn('Choose on map / new address')); await wait(30);
+  await click(btn('Type address instead'));
+  await setVal(q('#ad-locality'), 'Station Road'); await setVal(q('#ad-city'), 'Budaun'); await setVal(q('#ad-pincode'), '243601');
+  await setVal(q('#ad-contactName'), 'Ravi'); await setVal(q('#ad-contactPhone'), '9876543210');
+  await click(btn('Use this address')); await wait(300);
+  ok('one-time address is applied and the booking sheet stays open', closed3 === 0 && text().includes('Confirm booking') && text().includes('Station Road') && text().includes('One-time address'), `closed=${closed3} ${text().slice(0, 260)}`);
+  ok('no sheets left open on top (chooser + flow closed)', !text().includes('Choose service address') && !text().includes('Address details'));
+  await unmount(m);
+
   // ---------- 6. outside coverage blocks the booking, friendly message ----------
   reset(); H.setServiceability({ status: 'OUTSIDE_COVERAGE', cityId: null });
   m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER)); await wait(350);
