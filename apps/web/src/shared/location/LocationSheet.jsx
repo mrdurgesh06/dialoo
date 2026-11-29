@@ -4,6 +4,7 @@ import { emptyAddress, fromSaved, labelFromSaved } from '../addressFields.js';
 import { mapsConfigured } from '../maps/googleMaps.js';
 import { useT, useToast } from '../ui.jsx';
 import AddressCard, { ConfirmDialog } from './AddressCard.jsx';
+import AddressesError from './AddressesError.jsx';
 import { shortAddress, titleFor } from './geoMath.js';
 import { useLocation } from './locationContext.js';
 import PlaceSearch from './PlaceSearch.jsx';
@@ -68,6 +69,7 @@ export default function LocationSheet({ onClose }) {
 
       <section aria-labelledby="ls-saved">
         <h4 id="ls-saved">{t('Saved addresses', 'सेव किए पते')}</h4>
+        <AddressesError />
         {!user ? <p className="muted ls-small">{t('Sign in to save and reuse your addresses.', 'पते सेव करने के लिए साइन इन करें।')}</p>
           : addresses.length ? <div className="ls-list">{addresses.map((a) => <AddressCard key={a.id} a={a} compact selected={selected?.savedAddressId === a.id} onSelect={pick} onEdit={edit} onDelete={setDel} onDefault={makeDefault} />)}</div>
           : <p className="muted ls-small">{t('No saved addresses yet. Add one for quicker bookings.', 'अभी कोई सेव पता नहीं। जल्दी बुकिंग के लिए एक जोड़ें।')}</p>}

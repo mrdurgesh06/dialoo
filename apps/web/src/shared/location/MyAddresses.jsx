@@ -3,6 +3,7 @@ import { MapPinHouse, Plus } from 'lucide-react';
 import { emptyAddress, fromSaved, labelFromSaved } from '../addressFields.js';
 import { Empty, useT, useToast } from '../ui.jsx';
 import AddressCard, { ConfirmDialog } from './AddressCard.jsx';
+import AddressesError from './AddressesError.jsx';
 import { useLocation } from './locationContext.js';
 
 /** Profile -> My Addresses. View, add, edit, delete, set default, and use an address for browsing. Uses the same flow and store as the header selector. */
@@ -20,6 +21,7 @@ export default function MyAddresses() {
   return (
     <section className="card" aria-labelledby="my-addr">
       <div className="row between"><h3 id="my-addr">{t('My Addresses', 'मेरे पते')}</h3><button type="button" className="btn primary sm" onClick={add}><Plus size={15} aria-hidden="true" />{t('Add new address', 'नया पता जोड़ें')}</button></div>
+      <AddressesError />
       {!addressesLoaded ? <div className="skeleton-stack" aria-busy="true"><span className="skel line" /><span className="skel line" /></div>
         : addresses.length === 0 ? <Empty icon={<MapPinHouse size={26} aria-hidden="true" />} title={t('No saved addresses yet', 'अभी कोई सेव पता नहीं')} text={t('Save your home, office or shop once and book in a few taps.', 'घर, ऑफ़िस या दुकान एक बार सेव करें और कुछ ही टैप में बुक करें।')} action={<button type="button" className="btn primary" onClick={add}>{t('Add your first address', 'पहला पता जोड़ें')}</button>} />
         : <div className="ls-list">{addresses.map((a) => <AddressCard key={a.id} a={a} selected={selected?.savedAddressId === a.id} onSelect={use} onEdit={edit} onDelete={setDel} onDefault={def} />)}</div>}

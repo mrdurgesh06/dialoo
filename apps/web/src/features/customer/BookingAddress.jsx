@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LocateFixed, MapPin, MapPinned, Pencil, Plus, TriangleAlert, UserRoundPlus } from 'lucide-react';
 import { composeAddress, emptyAddress, fromSaved, mergePlace } from '../../shared/addressFields.js';
 import AddressCard, { addressTitle } from '../../shared/location/AddressCard.jsx';
+import AddressesError from '../../shared/location/AddressesError.jsx';
 import { useLocation } from '../../shared/location/locationContext.js';
 import { gpsErrorText } from '../../shared/location/texts.js';
 import { Sheet, useT } from '../../shared/ui.jsx';
@@ -79,6 +80,7 @@ export default function BookingAddress({ addr, onChange, forOther, onForOther, u
 
       <Sheet open={chooser} onClose={() => setChooser(false)} title={t('Choose service address', 'सर्विस का पता चुनें')} wide className="loc-sheet">
         <div className="ls">
+          <AddressesError />
           {addresses.length > 0 && <section><h4>{t('Saved addresses', 'सेव किए पते')}</h4><div className="ls-list">{addresses.map((a) => <AddressCard key={a.id} a={a} onSelect={pickSaved} selected={addr?.savedId === a.id} />)}</div></section>}
           <button type="button" className="ls-act" onClick={useCurrent} disabled={gpsBusy}><span className="ls-ico"><LocateFixed size={20} aria-hidden="true" /></span><span><b>{gpsBusy ? t('Getting your location…', 'आपकी लोकेशन ले रहे हैं…') : t('Use current location', 'मौजूदा लोकेशन इस्तेमाल करें')}</b><em>{t('Start from your GPS spot, then confirm the exact pin', 'GPS लोकेशन से शुरू करें, फिर सही पिन कन्फ़र्म करें')}</em></span></button>
           {gpsErr && <p className="error" role="alert">{gpsErr}</p>}

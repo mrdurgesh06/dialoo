@@ -84,20 +84,21 @@ export default function Tracking({ id }) {
       {b.status === 'COMPLETED' && !b.reviewed && <ReviewForm bookingId={b.id} onDone={load} />}
       {b.status === 'COMPLETED' && b.reviewed ? <p className="ok center"><Star size={15} aria-hidden="true" fill="currentColor" style={{ verticalAlign: '-2px' }} /> {t('Thanks for your review!', 'रिव्यू के लिए धन्यवाद!')}</p> : null}
 
-      <CancelSheet open={cancel} onClose={() => setCancel(false)} onConfirm={async (reason) => { try { await customerApi.setStatus(b.id, { status: 'CANCELLED', reason }); setCancel(false); toast(t('Booking cancelled', 'बुकिंग रद्द हुई'), 'ok'); load(); } catch (e) { toast(e.message, 'err'); } }} />
+      <CancelSheet open={cancel} onClose={() => setCancel(false)} onConfirm={async (reason) => { try { await customerApi.setStatus(b.id, { status: 'CANCELLED', reason }); setCancel(false); toast(t('Booking cancelled', 'बुकिंग रद्द हुई'), 'ok'); load(); } catch (e) { setCancel(false); load(); toast(e.message, 'err'); } }} />
       <ChatSheet open={chat} onClose={() => setChat(false)} bookingId={b.id} readOnly={failed} />
     </div>
   );
 }
 
 function CancelSheet({ open, onClose, onConfirm }) {
-  const t = useT(); const [r, setR] = useState('');
+  const t = useT(); const [r, setR] = useState(''); const [busy, setBusy] = useState(false);
+  const confirm = async () => { if (busy) return; setBusy(true); try { await onConfirm(r); } finally { setBusy(false); } };   // one request per tap
   const reasons = [t('Changed my mind', 'इरादा बदल गया'), t('Booked by mistake', 'गलती से बुक हुई'), t('Dialoo Partner is taking too long', 'Dialoo पार्टनर देर कर रहा है'), t('Found another Dialoo Partner', 'दूसरा Dialoo पार्टनर मिला')];
   return (
     <Sheet open={open} onClose={onClose} title={t('Cancel this booking?', 'यह बुकिंग रद्द करें?')}>
       <div className="chip-row">{reasons.map((x) => <button key={x} className={`chip ${r === x ? 'on' : ''}`} onClick={() => setR(x)}>{x}</button>)}</div>
       <textarea rows="2" value={r} onChange={(e) => setR(e.target.value)} placeholder={t('Reason (optional)', 'कारण (वैकल्पिक)')} />
-      <button className="btn danger block" onClick={() => onConfirm(r)}>{t('Yes, cancel booking', 'हाँ, रद्द करें')}</button>
+      <button className="btn danger block" onClick={confirm} disabled={busy}>{busy ? t('Cancelling…', 'रद्द हो रहा है…') : t('Yes, cancel booking', 'हाँ, रद्द करें')}</button>
     </Sheet>
   );
 }

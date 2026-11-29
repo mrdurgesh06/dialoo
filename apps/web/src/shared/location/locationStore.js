@@ -17,7 +17,7 @@ const blank = () => ({
   userId: null, ready: false,
   current: { status: 'idle', permission: 'unknown', pos: null, accuracy: null, ts: null, source: null, error: null, lowAccuracy: false },
   selected: null, resolving: false,
-  addresses: [], addressesLoaded: false, defaultId: null,
+  addresses: [], addressesLoaded: false, addressesError: false, defaultId: null,
   recents: [],
   serviceability: { status: 'unknown', cityId: null, cityName: null },
   suggestion: null,
@@ -76,7 +76,7 @@ export function createLocationStore({ api, position, storage, session, now = Dat
     const [srv, rows, perm] = await Promise.allSettled([authed ? api.serviceLocation() : null, authed ? api.addresses() : [], position.permission()]);
     if (my !== gen) return;
     const addresses = rows.status === 'fulfilled' && Array.isArray(rows.value) ? rows.value : [];
-    set({ addresses, addressesLoaded: rows.status === 'fulfilled', defaultId: addresses.find((a) => a.is_default)?.id ?? null, current: { ...state.current, permission: perm.status === 'fulfilled' ? perm.value : 'unknown' } });
+    set({ addresses, addressesLoaded: rows.status === 'fulfilled', addressesError: authed && rows.status === 'rejected', defaultId: addresses.find((a) => a.is_default)?.id ?? null, current: { ...state.current, permission: perm.status === 'fulfilled' ? perm.value : 'unknown' } });
 
     let sel = null; const s = srv.status === 'fulfilled' ? srv.value : null;
     if (s && s.latitude != null && validLatLng(Number(s.latitude), Number(s.longitude))) sel = fromServer(s, addresses, cached);   // 1. previously confirmed (server)
@@ -233,7 +233,7 @@ export function createLocationStore({ api, position, storage, session, now = Dat
     if (!authed) return [];
     const my = gen; const rows = await api.addresses();
     if (my !== gen) return [];
-    const patch = { addresses: rows, addressesLoaded: true, defaultId: rows.find((a) => a.is_default)?.id ?? null };
+    const patch = { addresses: rows, addressesLoaded: true, addressesError: false, defaultId: rows.find((a) => a.is_default)?.id ?? null };
     const sel = state.selected;
     if (sel && sel.savedAddressId != null) {
       const row = rows.find((a) => a.id === sel.savedAddressId);
@@ -262,11 +262,13 @@ export function createLocationStore({ api, position, storage, session, now = Dat
     if (sel && sel.savedAddressId === id) set({ selected: { ...sel, savedAddressId: null, label: null, source: 'MAP' } });
     await refreshAddresses();
   }
+  /** Retry button: never throws, reports through state. */
+  async function reloadAddresses() { try { await refreshAddresses(); return true; } catch { set({ addressesError: true, addressesLoaded: true }); return false; } }
   async function makeDefault(id) { await api.setDefault(id); await refreshAddresses(); }
 
   return {
     getState: () => state, subscribe: (f) => { subs.add(f); return () => subs.delete(f); },
     start, clearAccount, permission, detectCurrent, reverse: reverseSafe, select, selectAddress, selectCity, locateAsSelection, clearRecents,
-    dismissSuggestion, acceptSuggestion, checkServiceability, verify, refreshAddresses, saveAddress, removeAddress, makeDefault,
+    dismissSuggestion, acceptSuggestion, checkServiceability, verify, refreshAddresses, reloadAddresses, saveAddress, removeAddress, makeDefault,
   };
 }

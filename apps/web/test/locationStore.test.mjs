@@ -12,7 +12,7 @@ function rig(over = {}) {
   const storage = over.storage || memStore(); const session = memStore();
   let clock = 1_000_000;
   const api = {
-    serviceLocation: async () => over.server ?? {}, addresses: async () => over.addresses ?? [],
+    serviceLocation: async () => over.server ?? {}, addresses: async () => { if (over.addressesFail?.()) throw new Error('boom'); return over.addresses ?? []; },
     saveServiceLocation: async (b) => { calls.save.push(b); return {}; },
     reverse: async (lat, lng) => { calls.reverse += 1; await (over.reverseDelay?.() ?? null); return { address: 'Kolhar, Sahaswan', locality: 'Kolhar', city: 'Sahaswan', state: 'Uttar Pradesh', pincode: '243638', cityId: 7, cityName: 'Sahaswan', serviceable: true }; },
     serviceability: async (lat, lng) => { calls.svc += 1; return over.svc ? over.svc(lat, lng) : { status: 'SERVICEABLE', cityId: 7, cityName: 'Sahaswan' }; },
@@ -141,4 +141,14 @@ test('geo helpers', () => {
   assert.equal(normalizeMobile('+91 98765-43210'), '9876543210'); assert.equal(normalizeMobile('1234'), null);
   assert.equal(shortAddress({ locality: 'Civil Lines', city: 'Bareilly' }), 'Civil Lines, Bareilly'); assert.equal(shortAddress({ city: 'Bareilly', locality: 'Bareilly' }), 'Bareilly');
   assert.equal(selectionFromAddress(addr({ label: 'OTHER', custom_label: "Parents' Home" })).label, "Parents' Home");
+});
+
+test('a failed saved-address request is reported (not shown as "no addresses") and recovers on retry', async () => {
+  let fail = true;
+  const r = rig({ permission: 'prompt', addresses: [addr({ id: 4 })], addressesFail: () => fail });
+  await r.store.start(user);
+  assert.equal(r.store.getState().addressesError, true); assert.equal(r.store.getState().addresses.length, 0);
+  fail = false; assert.equal(await r.store.reloadAddresses(), true);
+  assert.equal(r.store.getState().addressesError, false); assert.equal(r.store.getState().addresses.length, 1);
+  fail = true; assert.equal(await r.store.reloadAddresses(), false); assert.equal(r.store.getState().addressesError, true);
 });
