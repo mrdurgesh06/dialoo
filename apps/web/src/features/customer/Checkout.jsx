@@ -6,7 +6,7 @@ import { haptic } from '../../shared/native.js';
 import { savePayload, validateAddress } from '../../shared/addressFields.js';
 import { blockingServiceability, buildBookingPayload } from '../../shared/location/bookingAddress.js';
 import { useLocation } from '../../shared/location/locationContext.js';
-import { CalendarClock, Clock, Zap } from 'lucide-react';
+import { CalendarClock, Clock, TicketPercent, Zap } from 'lucide-react';
 import { ProviderAvatar } from '../../shared/parts.jsx';
 import BookingAddress, { bookingFromSaved, bookingFromSelected } from './BookingAddress.jsx';
 

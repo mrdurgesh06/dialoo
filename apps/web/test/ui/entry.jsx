@@ -69,6 +69,7 @@ export async function run(H) {
   reset(); const target = { provider: { id: 3, business_name: 'Sharma Plumbing', category: 'Plumber', eta_minutes: 30 }, serviceId: null };
   m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER)); await wait(350);
   ok('Service address section shows label, address, contact and map confirmation', text().includes('Service address') && text().includes('Home') && text().includes('Ravi') && text().includes('Map location confirmed'), text().slice(0, 400));
+  ok('coupon section renders (icons/imports all defined)', text().includes('SAVE50') || !!q('.coupon, .coupons, [class*=coupon]'), text().slice(0, 200));
   ok('"Book for someone else" is offered', text().includes('Book for someone else'));
   H.setGps({ lat: 29.9, lng: 80.1 });                      // the phone moves far away before booking
   await click(btn('Place booking'));

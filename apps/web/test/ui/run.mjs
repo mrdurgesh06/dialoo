@@ -26,6 +26,7 @@ globalThis.fetch = w.fetch = async (url, init = {}) => {
   if (m === 'GET' && u.startsWith('/me/service-location')) return json({});
   if (m === 'GET' && u.startsWith('/serviceability')) return json(svcOverride || { status: 'SERVICEABLE', cityId: 7, cityName: 'Sahaswan' });
   if (m === 'GET' && u.startsWith('/geo/reverse')) return json({ address: 'Kolhar, Sahaswan, Uttar Pradesh 243638', locality: 'Kolhar', city: 'Sahaswan', district: 'Budaun', state: 'Uttar Pradesh', pincode: '243638', cityId: 7, cityName: 'Sahaswan', serviceable: true });
+  if (m === 'GET' && u.includes('coupons')) return json([{ code: 'SAVE50', title: 'Save 50', description: 'Flat 50 off', discount_type: 'FLAT', discount_value: 50 }]);
   if (m === 'GET' && /^\/providers\/\d+/.test(u)) return json({ services: [] });
   if (m === 'POST' && u.endsWith('/me/addresses')) { db.addresses.push({ ...b, id: 55, address_line: b.addressLine, is_default: false, contact_name: b.contactName, contact_phone: b.contactPhone, partner_instructions: b.partnerInstructions, house_no: b.houseNo }); return json({ id: 55 }); }
   if (m === 'DELETE' && /\/me\/addresses\/\d+$/.test(u)) { const id = Number(u.split('/').pop()); db.addresses = db.addresses.filter((a) => a.id !== id); return json({ deleted: true }); }
