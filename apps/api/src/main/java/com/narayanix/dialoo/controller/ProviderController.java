@@ -58,7 +58,9 @@ public class ProviderController {
 
   @GetMapping("/provider/bookings") public List<Map<String, Object>> bookings(@RequestParam(required = false) String status, Authentication a) {
     String filter = status == null || status.isBlank() ? "" : " AND b.status=?";
-    String q = "SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.service_amount,b.payment_status,b.urgency,b.scheduled_at,b.expires_at,b.contact_name,b.contact_phone," +
+    String q = "SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.service_amount,b.payment_status,b.urgency,b.scheduled_at,b.expires_at,b.contact_name," +
+      // the consumer's number and the arrival instructions are released only once the Dialoo Partner has accepted the job
+      "CASE WHEN b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS','COMPLETED') THEN b.contact_phone END AS contact_phone,CASE WHEN b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS') THEN b.partner_instructions END AS partner_instructions,b.booked_for_other," +
       "u.full_name AS customer_name,c.name AS category,c.icon AS category_icon,s.name AS service_name " +
       "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users u ON u.id=b.customer_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
       "WHERE p.user_id=?" + filter + " ORDER BY FIELD(b.status,'REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS','COMPLETED','CANCELLED','REJECTED','EXPIRED'), b.created_at DESC LIMIT 100";

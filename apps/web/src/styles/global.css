@@ -18,7 +18,7 @@ h1,h2,h3,h4,p{margin:0}.muted{color:var(--muted)}.small{font-size:12.5px}.center
 /* shell */
 .shell{min-height:100vh;padding-bottom:92px}
 .topbar{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);display:grid;grid-template-columns:auto auto 1fr auto;gap:12px;align-items:center;padding:10px 16px}
-.brand img{height:38px;display:block}.city-pill{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;min-height:40px;background:var(--blue-soft);color:var(--blue2);padding:8px 12px;border-radius:12px;font-size:13.5px;white-space:nowrap;transition:background .15s}.city-pill:hover{background:#dce8ff}.city-pill b{overflow:hidden;text-overflow:ellipsis;font-weight:700}.city-pill svg{flex:none}.spin-ico{animation:spin .8s linear infinite}
+.brand img{height:38px;display:block}.spin-ico{animation:spin .8s linear infinite}
 .top-actions{display:flex;gap:8px;align-items:center}.icon-btn.lang{width:auto;padding:0 12px;display:inline-flex;gap:6px;font-weight:700;font-size:13px}.icon-btn:hover{border-color:#b9cdfb;background:#f7faff}
 .sidenav{display:none}
 .content{max-width:1080px;margin:0 auto;padding:16px}
@@ -104,7 +104,7 @@ h1,h2,h3,h4,p{margin:0}.muted{color:var(--muted)}.small{font-size:12.5px}.center
  .sidenav button{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;font-weight:700;color:var(--muted);text-align:left;transition:background .15s,color .15s}.sidenav button:hover{background:#f3f6fc;color:var(--ink)}.sidenav button.on{background:var(--blue-soft);color:var(--blue)}.topbar{margin-left:-210px;padding-left:226px;grid-template-columns:auto auto minmax(340px,560px) 1fr}.topbar .top-actions{justify-self:end}.brand{position:absolute;left:16px}
  .sheet-backdrop{align-items:center}.sheet{border-radius:22px;max-height:88vh}.sticky-cta{left:210px;bottom:0}.live-bar{bottom:16px;left:226px;right:16px;margin:0}.kpis{grid-template-columns:repeat(6,1fr)}
 }
-@media(max-width:899px){.topbar{grid-template-columns:auto 1fr auto;grid-template-areas:"brand city actions" "search search search"}.brand{grid-area:brand}.city-pill{grid-area:city;justify-self:start}.top-actions{grid-area:actions}.top-search{grid-area:search}}
+@media(max-width:899px){.topbar{grid-template-columns:auto 1fr auto;grid-template-areas:"brand city actions" "search search search"}.brand{grid-area:brand}.top-actions{grid-area:actions}.top-search{grid-area:search}}
 @media(max-width:560px){.pcard.compact{width:250px}.two{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.stat-row b{font-size:15px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -119,7 +119,7 @@ h1,h2,h3,h4,p{margin:0}.muted{color:var(--muted)}.small{font-size:12.5px}.center
 /* ---- offline banner, location chip, app-like feel ---- */
 .offline-bar{display:flex;align-items:center;justify-content:center;gap:8px;position:fixed;left:10px;right:10px;bottom:calc(68px + var(--sab));z-index:55;max-width:560px;margin:0 auto;background:#fef0c7;color:#7a4a00;border:1px solid #f5d98a;border-radius:12px;text-align:center;font-size:12.5px;font-weight:600;padding:8px 12px;box-shadow:0 6px 20px rgba(16,24,40,.15)}
 @media(min-width:900px){.offline-bar{bottom:16px;left:226px;margin:0}}
-.locate-chip{margin:0 0 8px;color:var(--blue);border-color:#b9cdfb;background:#f2f6ff}.locate-btn{margin:0 0 6px;gap:8px}.loc-line{margin:4px 0 12px;display:flex;gap:5px;align-items:flex-start}.loc-line svg{flex:none;margin-top:2px}
+.locate-chip{margin:0 0 8px;color:var(--blue);border-color:#b9cdfb;background:#f2f6ff}
 .content>*{animation:fadein .18s ease-out}@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
 .native,.native body{overscroll-behavior:none}
 .native{-webkit-tap-highlight-color:transparent}
@@ -128,7 +128,7 @@ h1,h2,h3,h4,p{margin:0}.muted{color:var(--muted)}.small{font-size:12.5px}.center
 .native button:active,.native .pcard:active,.native .cat:active,.native .bk:active,.native .offer:active,.native .promo:active{transform:scale(.97);transition:transform .08s}
 .native .content{padding-bottom:12px}
 
-.city-search{margin:10px 0}.city-list{max-height:46vh;overflow-y:auto}
+
 
 /* icons inside buttons / chips / links (Lucide) */
 .btn,.chip,.link,.adm-btn,.adm-link{display:inline-flex;align-items:center;justify-content:center;gap:6px}

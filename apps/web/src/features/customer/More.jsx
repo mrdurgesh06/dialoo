@@ -3,12 +3,17 @@ import { authApi, catalogApi, customerApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
 import { Empty, Spinner, money, useT, useToast, useRole } from '../../shared/ui.jsx';
 import { ProviderCard } from '../../shared/parts.jsx';
+import MyAddresses from '../../shared/location/MyAddresses.jsx';
+import { useLocation } from '../../shared/location/locationContext.js';
+import { shortAddress } from '../../shared/location/geoMath.js';
 import { Ambulance, CarFront, ChevronRight, ClipboardList, Construction, Ellipsis, Flame, Languages, Phone, Plus, ShieldAlert, Siren, Tractor, UserRound, X, Zap, FileText, Handshake } from 'lucide-react';
 
 const EMG = [['MEDICAL', Ambulance, 'Medical', 'मेडिकल'], ['VEHICLE', CarFront, 'Vehicle breakdown', 'गाड़ी खराब'], ['HOME', Zap, 'Home emergency', 'घर की इमरजेंसी'], ['FIRE', Flame, 'Fire', 'आग'], ['POLICE', ShieldAlert, 'Police', 'पुलिस'], ['OTHER', Ellipsis, 'Other', 'अन्य']];
 
 export function Emergency({ user, onNeedLogin }) {
-  const t = useT(); const toast = useToast(); const [type, setType] = useState(''); const [f, setF] = useState({ address: '', contactPhone: user?.phone || '', description: '' }); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const t = useT(); const toast = useToast(); const { selected, openSelector } = useLocation(); const [type, setType] = useState(''); const [f, setF] = useState({ address: '', contactPhone: user?.phone || '', description: '' });
+  const here = selected ? (selected.formattedAddress || shortAddress(selected)) : '';
+  useEffect(() => { if (here) setF((cur) => (cur.address ? cur : { ...cur, address: here })); }, [here]); const [res, setRes] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   if (res) return <Empty icon={<Siren size={26} aria-hidden="true" />} title={`${t('Request received', 'रिक्वेस्ट मिली')} · ${res.code}`} text={t('Our team has been alerted and will call you. If anyone is in immediate danger, call 112 now.', 'हमारी टीम को अलर्ट मिल गया है। जान का खतरा हो तो अभी 112 पर कॉल करें।')} action={<a className="btn danger" href="tel:112"><Phone size={16} aria-hidden="true" />{t('Call 112', '112 पर कॉल करें')}</a>} />;
   const submit = async () => {
     if (!user) return onNeedLogin(); setErr('');
@@ -20,7 +25,8 @@ export function Emergency({ user, onNeedLogin }) {
       <h1 className="page-title">{t('Emergency help', 'इमरजेंसी मदद')}</h1>
       <div className="cat-grid">{EMG.map(([key, Icon, en, hi]) => <button key={key} className={`cat ${type === key ? 'sel' : ''}`} aria-pressed={type === key} onClick={() => setType(key)}><span className="cat-ico"><Icon size={26} strokeWidth={1.9} aria-hidden="true" /></span><b>{t(en, hi)}</b></button>)}</div>
       {type && <div className="card form-card">
-        <div className="field"><label>{t('Where are you?', 'आप कहाँ हैं?')}</label><textarea rows="2" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder={t('Address / landmark', 'पता / लैंडमार्क')} /></div>
+        <div className="field"><label>{t('Where are you?', 'आप कहाँ हैं?')}</label><textarea rows="2" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder={t('Address / landmark', 'पता / लैंडमार्क')} />
+          <div className="row gap wrap">{here && f.address !== here && <button type="button" className="link" onClick={() => setF({ ...f, address: here })}>{t('Use my service location', 'मेरी सर्विस लोकेशन इस्तेमाल करें')}</button>}<button type="button" className="link" onClick={() => openSelector()}>{t('Change service location', 'सर्विस लोकेशन बदलें')}</button></div></div>
         <div className="field"><label>{t('Phone', 'फ़ोन')}</label><input inputMode="tel" value={f.contactPhone} onChange={(e) => setF({ ...f, contactPhone: e.target.value })} /></div>
         <div className="field"><label>{t('What happened?', 'क्या हुआ?')}</label><textarea rows="2" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
         {err && <p className="error">{err}</p>}
@@ -66,12 +72,9 @@ export function Projects({ user, onNeedLogin, city }) {
 }
 
 export function Profile({ user, favs, onFav, onBook, onLogout, onNeedLogin, lang, setLang }) {
-  const t = useT(); const { switchToPartner } = useRole(); const toast = useToast(); const [addrs, setAddrs] = useState([]); const [favRows, setFavRows] = useState([]); const [a, setA] = useState({ label: 'HOME', addressLine: '' });
-  const loadAddr = () => customerApi.addresses().then(setAddrs).catch(() => {});
-  useEffect(() => { if (user) loadAddr(); }, [user]); // eslint-disable-line
+  const t = useT(); const { switchToPartner } = useRole(); const toast = useToast(); const [favRows, setFavRows] = useState([]);
   useEffect(() => { Promise.all(favs.slice(0, 8).map((id) => catalogApi.provider(id).catch(() => null))).then((r) => setFavRows(r.filter(Boolean))); }, [favs]);
   if (!user) return <Empty icon={<UserRound size={26} aria-hidden="true" />} title={t('You are browsing as a guest', 'आप गेस्ट के रूप में हैं')} action={<button className="btn primary" onClick={onNeedLogin}>{t('Sign in / Sign up', 'साइन इन / साइन अप')}</button>} />;
-  const addAddr = async () => { try { await customerApi.addAddress(a); setA({ label: 'HOME', addressLine: '' }); loadAddr(); toast(t('Address saved', 'पता सेव हुआ'), 'ok'); } catch (e) { toast(e.message, 'err'); } };
   return (
     <div>
       <section className="card profile-head"><div className="avatar xl">{(user.full_name || 'U')[0].toUpperCase()}</div><div><h2>{user.full_name}</h2><p className="muted">{user.phone}{user.email ? ` · ${user.email}` : ''}</p></div></section>
@@ -85,9 +88,7 @@ export function Profile({ user, favs, onFav, onBook, onLogout, onNeedLogin, lang
         <button onClick={switchToPartner}><Handshake size={20} aria-hidden="true" />{t('Switch to Dialoo Partner login', 'Dialoo पार्टनर लॉगिन पर जाएँ')}<i><ChevronRight size={18} aria-hidden="true" /></i></button>
         <button onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}><Languages size={20} aria-hidden="true" />{lang === 'en' ? 'हिन्दी में बदलें' : 'Switch to English'}<i><ChevronRight size={18} aria-hidden="true" /></i></button>
       </div>
-      <section className="card"><h3>{t('Saved addresses', 'सेव किए पते')}</h3>
-        {addrs.map((x) => <div className="svc-row" key={x.id}><div><b>{x.label}</b> <span className="muted">{x.address_line}</span></div><button className="link danger" onClick={() => customerApi.deleteAddress(x.id).then(loadAddr)}>{t('Remove', 'हटाएँ')}</button></div>)}
-        <div className="row gap wrap"><select value={a.label} onChange={(e) => setA({ ...a, label: e.target.value })}>{['HOME', 'OFFICE', 'FARM', 'SHOP', 'OTHER'].map((x) => <option key={x}>{x}</option>)}</select><input className="grow" value={a.addressLine} onChange={(e) => setA({ ...a, addressLine: e.target.value })} placeholder={t('Full address', 'पूरा पता')} /><button className="btn outline sm" disabled={a.addressLine.length < 5} onClick={addAddr}>{t('Save', 'सेव')}</button></div></section>
+      <MyAddresses />
       <section><h3>{t('Favourites', 'पसंदीदा')}</h3>{favRows.length === 0 ? <p className="muted">{t('Tap the heart on any Dialoo Partner to save them here.', 'किसी Dialoo पार्टनर पर दिल का निशान दबाएँ।')}</p> : <div className="grid">{favRows.map((p) => <ProviderCard key={p.id} p={p} compact fav onFav={onFav} onBook={onBook} />)}</div>}</section>
       <button className="btn danger-outline block" onClick={onLogout}>{t('Log out', 'लॉग आउट')}</button>
     </div>

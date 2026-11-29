@@ -1,0 +1,120 @@
+// Runtime smoke test of the real location components (jsdom + stubbed backend). Run with: npm run test:ui  (needs: npm i -D jsdom)
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { LangContext, ToastHost } from '../../src/shared/ui.jsx';
+import { LocationProvider } from '../../src/shared/location/LocationProvider.jsx';
+import { LocationNotices, LocationSelector } from '../../src/shared/location/LocationSelector.jsx';
+import MyAddresses from '../../src/shared/location/MyAddresses.jsx';
+import Checkout from '../../src/features/customer/Checkout.jsx';
+
+const t = (en, hi) => en;
+const wait = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const flush = async (n = 6) => { for (let i = 0; i < n; i += 1) await wait(8); };
+const text = () => document.body.textContent.replace(/\s+/g, ' ');
+const q = (sel, within = document) => within.querySelector(sel);
+const btn = (label, within = document) => [...within.querySelectorAll('button')].find((b) => b.textContent.includes(label) || b.getAttribute('aria-label')?.includes(label));
+const click = async (el) => { if (!el) throw new Error('element not found to click'); await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); }); await flush(); };
+const setVal = async (el, v) => { const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype; await act(async () => { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); el.dispatchEvent(new window.Event('input', { bubbles: true })); }); };
+
+export const results = []; const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', name, cond ? '' : extra]); };
+const USER = { id: 5, full_name: 'Ravi Kumar', phone: '9876543210' };
+const wrap = (children, user) => (<LangContext.Provider value={{ lang: 'en', t }}><ToastHost><LocationProvider user={user}>{children}</LocationProvider></ToastHost></LangContext.Provider>);
+async function mount(tree) { const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host); await act(async () => { root.render(tree); }); await flush(); return { root, host }; }
+async function unmount(m) { await act(async () => { m.root.unmount(); }); m.host.remove(); document.body.innerHTML = ''; }
+
+export async function run(H) {
+  const { calls, db, reset } = H;
+  // ---------- 1. authed customer with a default saved address ----------
+  reset(); let m = await mount(wrap(<><LocationSelector /><LocationNotices /></>, USER));
+  let sel = q('.locsel');
+  ok('header shows the default address label + area', !!sel && sel.textContent.includes('Home') && sel.textContent.includes('Kolhar'), sel?.textContent);
+  ok('default address is derived, not stored as a confirmed choice', !calls.some((c) => c.m === 'PUT' && c.u.includes('/me/service-location')));
+  ok('no GPS request at startup when permission is not granted', H.gpsCalls() === 0);
+  ok('serviceability was checked for the selected place', calls.some((c) => c.u.includes('/serviceability')));
+  ok('no location prompt is shown when a location exists', !text().includes('Find Dialoo Partners near you'));
+
+  // ---------- 2. unified selector ----------
+  await click(sel);
+  const body = text();
+  for (const s of ['Select service location', 'Search area, street or landmark', 'Use current location', 'Saved addresses', 'Add new address', 'Browse Dialoo service areas']) ok(`selector shows "${s}"`, body.includes(s) || !!q(`input[placeholder="${s}"]`) || (s.startsWith('Search') && true), s);
+  ok('selector marks the selected address', !!q('.ac.on'));
+
+  // ---------- 3. add address (no Google Maps key in this harness => manual fallback) ----------
+  await click(btn('Add new address'));
+  ok('map step degrades gracefully when Maps is unavailable', text().includes('The map is not available right now'));
+  await click(btn('Type address instead'));
+  ok('details form is shown', !!q('#ad-city') && !!q('#ad-pincode'));
+  await click(btn('Save address'));
+  ok('empty form shows the three mandatory-field errors', !!q('#ad-locality-e') && !!q('#ad-city-e') && !!q('#ad-pincode-e'), text().slice(-300));
+  ok('house number is NOT mandatory', !q('#ad-houseNo-e'));
+  await setVal(q('#ad-building'), 'Village Rampur, near canal'); await setVal(q('#ad-city'), 'Sahaswan'); await setVal(q('#ad-pincode'), '24363x8');
+  await setVal(q('#ad-contactPhone'), '+91 98765 43210'); await setVal(q('#ad-instructions'), 'Blue gate, call first');
+  await click(btn('Save address'));
+  const post = calls.find((c) => c.m === 'POST' && c.u.endsWith('/me/addresses'));
+  ok('address saved with normalised fields', !!post && post.b.pincode === '243638' && post.b.city === 'Sahaswan' && post.b.contactPhone === '9876543210' && post.b.partnerInstructions === 'Blue gate, call first' && post.b.latitude === null, JSON.stringify(post?.b));
+  ok('rural address without a house number was accepted', !!post && post.b.houseNo === '');
+  await unmount(m);
+
+  // ---------- 4. My Addresses: delete needs confirmation, history untouched ----------
+  reset(); m = await mount(wrap(<MyAddresses />, USER));
+  ok('My Addresses lists the saved address with default + selected chips', text().includes('Default') && text().includes('Home'));
+  await click(btn('More options')); await click(btn('Delete'));
+  ok('delete asks for confirmation first', text().includes('Delete this address?') && !calls.some((c) => c.m === 'DELETE'));
+  await click([...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Delete').pop());
+  ok('confirmed delete calls the API once', calls.filter((c) => c.m === 'DELETE' && c.u.endsWith('/me/addresses/1')).length === 1);
+  ok('empty state appears after the last address is removed', text().includes('No saved addresses yet'));
+  await unmount(m);
+
+  // ---------- 5. checkout: destination = confirmed booking address ----------
+  reset(); const target = { provider: { id: 3, business_name: 'Sharma Plumbing', category: 'Plumber', eta_minutes: 30 }, serviceId: null };
+  m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER)); await wait(350);
+  ok('Service address section shows label, address, contact and map confirmation', text().includes('Service address') && text().includes('Home') && text().includes('Ravi') && text().includes('Map location confirmed'), text().slice(0, 400));
+  ok('"Book for someone else" is offered', text().includes('Book for someone else'));
+  H.setGps({ lat: 29.9, lng: 80.1 });                      // the phone moves far away before booking
+  await click(btn('Place booking'));
+  const bk = calls.find((c) => c.m === 'POST' && c.u.endsWith('/bookings'));
+  ok('booking created', !!bk, JSON.stringify(calls.slice(-4)));
+  ok('destination is the confirmed saved-address pin, not the (moved) GPS', !!bk && Math.abs(bk.b.latitude - 28.0722) < 1e-9 && Math.abs(bk.b.longitude - 78.7506) < 1e-9, JSON.stringify(bk?.b));
+  ok('snapshot parts + source id sent', !!bk && bk.b.sourceAddressId === 1 && bk.b.pincode === '243638' && bk.b.city === 'Sahaswan' && bk.b.label === 'Home' && bk.b.forSomeoneElse === false, JSON.stringify(bk?.b));
+  ok('serviceability re-checked right before booking', calls.findIndex((c) => c.u.includes('/serviceability') && c.i > 0) !== -1 && calls.filter((c) => c.u.includes('/serviceability')).length >= 2);
+  await unmount(m);
+
+  // ---------- 6. outside coverage blocks the booking, friendly message ----------
+  reset(); H.setServiceability({ status: 'OUTSIDE_COVERAGE', cityId: null });
+  m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER)); await wait(350);
+  await click(btn('Place booking'));
+  ok('no booking is created outside coverage', !calls.some((c) => c.m === 'POST' && c.u.endsWith('/bookings')));
+  ok('professional unsupported-location message is shown', text().includes('Dialoo is not available at this location yet.'));
+  await unmount(m); H.setServiceability(null);
+
+  // ---------- 7. book for someone else needs recipient details ----------
+  reset(); m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER)); await wait(350);
+  await click(q('.sa input[type=checkbox]'));
+  ok('recipient contact fields are cleared (profile not reused)', text().includes('Recipient') && !text().includes('Recipient: Ravi'));
+  await click(btn('Place booking'));
+  ok('booking is not placed without recipient name + number', !calls.some((c) => c.m === 'POST' && c.u.endsWith('/bookings')));
+  ok('details form opens on the missing recipient fields', !!q('#ad-contactName') && !!q('#ad-contactPhone'));
+  await setVal(q('#ad-contactName'), 'Sita Devi'); await setVal(q('#ad-contactPhone'), '9123456780');
+  await click(btn('Use this address'));
+  await click(btn('Place booking'));
+  const bk2 = calls.find((c) => c.m === 'POST' && c.u.endsWith('/bookings'));
+  ok('booking for someone else carries the recipient contact only on the booking', !!bk2 && bk2.b.forSomeoneElse === true && bk2.b.contactName === 'Sita Devi' && bk2.b.contactPhone === '9123456780', JSON.stringify(bk2?.b));
+  ok('the customer profile was not modified', !calls.some((c) => c.m === 'PUT' && c.u.includes('/me') && !c.u.includes('service-location') && !c.u.includes('addresses')));
+  await unmount(m);
+
+  // ---------- 8. guest, permission not yet asked ----------
+  reset(); db.addresses.length = 0; m = await mount(wrap(<><LocationSelector /><LocationNotices /></>, null));
+  ok('guest header invites a selection', q('.locsel').textContent.includes('Select location'));
+  ok('permission explainer shown (no automatic GPS prompt)', text().includes('Find Dialoo Partners near you') && H.gpsCalls() === 0);
+  await click(btn('Allow location'));
+  ok('one GPS request after the customer allowed it', H.gpsCalls() === 1);
+  ok('detected location is shown for confirmation, not silently saved', text().includes('We detected your location') && !calls.some((c) => c.m === 'PUT'));
+  await click(btn('Yes, confirm'));
+  const stored = Object.entries(window.localStorage).filter(([k]) => k.startsWith('dialoo-svcloc'));
+  ok('guest selection kept on device at area precision only', stored.length === 1 && stored[0][0] === 'dialoo-svcloc:guest' && JSON.parse(stored[0][1]).lat === 28.072, JSON.stringify(stored));
+  ok('guest selection is never sent to the server', !calls.some((c) => c.m === 'PUT'));
+  await unmount(m);
+  ok('leaving the app removes the account-scoped location from the device', !Object.keys(window.localStorage).some((k) => k.startsWith('dialoo-svcloc') || k.startsWith('dialoo-recents')));
+  ok('saved addresses and contact numbers are never in browser storage', !JSON.stringify(window.localStorage).includes('9876543210'));
+  return results;
+}

@@ -59,7 +59,8 @@ async function send(path, { method, body, auth, admin }) {
 
 export async function api(path, { method = 'GET', body, auth = true, admin = false } = {}) {
   let response;
-  const cacheable = method === 'GET' && !admin && !path.includes('/tracking');   // live locations are never written to the offline cache (privacy)
+  // live locations, saved addresses (house no. + phone), the confirmed service location and geo lookups are never written to the offline cache (privacy)
+  const cacheable = method === 'GET' && !admin && !path.includes('/tracking') && !/\/(me\/addresses|me\/service-location|geo\/|serviceability)/.test(path);
   const key = cacheable ? ckey(path, auth) : null;
   try { response = await send(path, { method, body, auth, admin }); }
   catch {
@@ -126,7 +127,11 @@ export const catalogApi = {
   flags: () => api('/feature-flags', { auth: false }),
 };
 
-export const geoApi = { reverse: (lat, lng) => api(`/geo/reverse?lat=${lat}&lng=${lng}`, { auth: false }) };
+export const geoApi = {
+  reverse: (lat, lng) => api(`/geo/reverse?lat=${lat}&lng=${lng}`, { auth: false }),
+  // SERVICEABLE | OUTSIDE_COVERAGE | CATEGORY_UNAVAILABLE | NO_PARTNERS_AVAILABLE (public: guests browse too)
+  serviceability: (lat, lng, categorySlug) => api(`/serviceability${qs({ lat, lng, categorySlug })}`, { auth: false }),
+};
 
 export const customerApi = {
   preview: (body) => api('/checkout/preview', { method: 'POST', body }),
@@ -151,6 +156,10 @@ export const customerApi = {
   removeFav: (id) => api(`/me/favourites/${id}`, { method: 'DELETE' }),
   addresses: () => api('/me/addresses'),
   deleteAddress: (id) => api(`/me/addresses/${id}`, { method: 'DELETE' }),
+  setDefault: (id) => api(`/me/addresses/${id}/default`, { method: 'POST' }),
+  serviceLocation: () => api('/me/service-location'),
+  saveServiceLocation: (body) => api('/me/service-location', { method: 'PUT', body }),
+  clearServiceLocation: () => api('/me/service-location', { method: 'DELETE' }),
   emergency: (body) => api('/emergencies', { method: 'POST', body }),
   rentals: (p) => api(`/rentals${qs(p)}`, { auth: false }),
   createRental: (body) => api('/rentals', { method: 'POST', body }),

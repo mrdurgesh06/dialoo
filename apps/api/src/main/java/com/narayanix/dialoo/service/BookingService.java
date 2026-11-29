@@ -28,25 +28,46 @@ public class BookingService {
     "IN_PROGRESS", Set.of("COMPLETED"));
 
   public record CreateRequest(long providerId, Long serviceId, String serviceAddress, String description, String scheduledAt,
-                              String urgency, String couponCode, String contactName, String contactPhone, Double latitude, Double longitude) {}
+                              String urgency, String couponCode, String contactName, String contactPhone, Double latitude, Double longitude,
+                              String label, String landmark, String locality, String city, String district, String state, String pincode,
+                              String partnerInstructions, boolean forSomeoneElse, Long sourceAddressId) {
+    /** Original 11-argument form, kept so existing callers and tests compile unchanged. */
+    public CreateRequest(long providerId, Long serviceId, String serviceAddress, String description, String scheduledAt,
+                         String urgency, String couponCode, String contactName, String contactPhone, Double latitude, Double longitude) {
+      this(providerId, serviceId, serviceAddress, description, scheduledAt, urgency, couponCode, contactName, contactPhone, latitude, longitude,
+           null, null, null, null, null, null, null, null, false, null);
+    }
+  }
 
-  private final JdbcTemplate db; private final Sql sql; private final NotificationService notify; private final PricingService pricing; private final SettingsService settings; private final TrackingService routes; private final com.narayanix.dialoo.tracking.TrackingSessionService journeys;
+  private final JdbcTemplate db; private final Sql sql; private final NotificationService notify; private final PricingService pricing; private final SettingsService settings; private final TrackingService routes; private final com.narayanix.dialoo.tracking.TrackingSessionService journeys; private final ServiceAreaService areas;
   private final SecureRandom random = new SecureRandom();
 
-  public BookingService(JdbcTemplate db, Sql sql, NotificationService notify, PricingService pricing, SettingsService settings, TrackingService routes, com.narayanix.dialoo.tracking.TrackingSessionService journeys) {
-    this.routes = routes; this.journeys = journeys; this.db = db; this.sql = sql; this.notify = notify; this.pricing = pricing; this.settings = settings;
+  public BookingService(JdbcTemplate db, Sql sql, NotificationService notify, PricingService pricing, SettingsService settings, TrackingService routes, com.narayanix.dialoo.tracking.TrackingSessionService journeys, ServiceAreaService areas) {
+    this.areas = areas; this.routes = routes; this.journeys = journeys; this.db = db; this.sql = sql; this.notify = notify; this.pricing = pricing; this.settings = settings;
   }
 
   @Transactional
   public Map<String, Object> create(long customerId, CreateRequest r) {
     List<Map<String, Object>> pr = db.queryForList(
-      "SELECT p.id, p.user_id, p.category_id, p.city_id, p.business_name, p.available_now, c.eta_minutes FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", r.providerId());
+      "SELECT p.id, p.user_id, p.category_id, p.city_id, p.business_name, p.available_now, p.latitude AS plat, p.longitude AS plng, p.service_radius_km, c.eta_minutes FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", r.providerId());
     if (pr.isEmpty()) throw new IllegalArgumentException("Provider not found or not approved");
     Map<String, Object> p = pr.get(0);
     if (((Number) p.get("user_id")).longValue() == customerId) throw new IllegalArgumentException("You cannot book your own service.");
     if (r.serviceAddress() == null || r.serviceAddress().isBlank()) throw new IllegalArgumentException("Service address is required");
     Integer open = db.queryForObject("SELECT COUNT(*) FROM bookings WHERE customer_id=? AND provider_id=? AND status IN ('REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS')", Integer.class, customerId, r.providerId());
     if (open != null && open >= 2) throw new IllegalArgumentException("You already have active bookings with this provider.");
+
+    // ---- confirmed destination: validated again here, never trusted from the client ----
+    if (!AddressRules.validCoordinates(r.latitude(), r.longitude())) throw new IllegalArgumentException("Invalid coordinates");
+    if (r.latitude() != null) {
+      if (!areas.nearestCity(r.latitude(), r.longitude()).covered()) throw new IllegalArgumentException("Dialoo is not available at this location yet.");
+      // Optional stricter rule, OFF by default (admin setting). When on, the destination must be inside the partner's own service radius.
+      if (settings.getInt("BOOKING_ENFORCE_PROVIDER_RADIUS", 0) == 1 && p.get("plat") != null && p.get("plng") != null && p.get("service_radius_km") != null) {
+        double km = com.narayanix.dialoo.tracking.RouteMath.haversine(r.latitude(), r.longitude(), ((Number) p.get("plat")).doubleValue(), ((Number) p.get("plng")).doubleValue()) / 1000.0;
+        if (km > ((Number) p.get("service_radius_km")).doubleValue()) throw new IllegalArgumentException("This Dialoo Partner does not serve that location. Please choose another partner or address.");
+      }
+    }
+    if (r.pincode() != null && !r.pincode().isBlank() && !AddressRules.validPincode(r.pincode())) throw new IllegalArgumentException("Enter a valid 6-digit PIN code.");
 
     PricingService.Quote q = pricing.quote(r.providerId(), r.serviceId(), customerId, r.couponCode());
     Map<String, Object> cu = db.queryForMap("SELECT full_name, phone FROM users WHERE id=?", customerId);
@@ -57,13 +78,28 @@ public class BookingService {
     Timestamp scheduled = parseDate(r.scheduledAt());
     long categoryId = ((Number) p.get("category_id")).longValue();
     Long serviceId = r.serviceId();
+    // Booking for someone else: the recipient's name and number live only on this booking; the customer's profile is never touched.
     String contactName = blank(r.contactName()) ? (String) cu.get("full_name") : r.contactName().trim();
     String contactPhone = blank(r.contactPhone()) ? (String) cu.get("phone") : r.contactPhone().trim();
+    if (r.forSomeoneElse()) {
+      if (blank(r.contactName())) throw new IllegalArgumentException("Enter the name of the person receiving the service.");
+      contactPhone = AddressRules.normalizeMobile(r.contactPhone());
+      if (contactPhone == null) throw new IllegalArgumentException("Enter a valid 10-digit mobile number for the person receiving the service.");
+    } else if (!blank(r.contactPhone()) && AddressRules.normalizeMobile(r.contactPhone()) != null) contactPhone = AddressRules.normalizeMobile(r.contactPhone());   // legacy free-form numbers are still accepted as typed
+    Long sourceAddressId = r.sourceAddressId();
+    if (sourceAddressId != null && db.queryForList("SELECT id FROM customer_addresses WHERE id=? AND user_id=?", Long.class, sourceAddressId, customerId).isEmpty()) sourceAddressId = null;
 
-    long id = sql.insert(
-      "INSERT INTO bookings(booking_code,customer_id,provider_id,category_id,service_id,city_id,service_address,description,scheduled_at,urgency,latitude,longitude,contact_name,contact_phone,start_code,eta_minutes,visit_fee,service_amount,tax_amount,discount_amount,total_amount,quoted_amount,coupon_code,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))",
+    // The snapshot below is the booking's own, immutable copy of the destination. Editing or deleting a saved address later cannot change it,
+    // and the partner journey (TrackingSessionService) reads latitude/longitude from here - never from the customer's live GPS.
+    java.util.List<Object> args = new java.util.ArrayList<>(java.util.Arrays.asList(
       tempCode, customerId, r.providerId(), categoryId, serviceId, p.get("city_id"), r.serviceAddress().trim(), r.description(), scheduled, urgency,
-      r.latitude(), r.longitude(), contactName, contactPhone, startCode, p.get("eta_minutes"), q.visitFee(), q.serviceAmount(), q.taxAmount(), q.discount(), q.total(), q.total(), q.couponCode(), expiry);
+      r.latitude(), r.longitude(), contactName, contactPhone, startCode, p.get("eta_minutes"), q.visitFee(), q.serviceAmount(), q.taxAmount(), q.discount(), q.total(), q.total(), q.couponCode(), expiry,
+      AddressRules.clean(r.label(), 40), AddressRules.clean(r.landmark(), 120), AddressRules.clean(r.locality(), 120), AddressRules.clean(r.city(), 100), AddressRules.clean(r.district(), 80),
+      AddressRules.clean(r.state(), 80), AddressRules.clean(r.pincode(), 10), AddressRules.cleanInstructions(r.partnerInstructions(), 300), r.forSomeoneElse(), sourceAddressId));
+    long id = sql.insert(
+      "INSERT INTO bookings(booking_code,customer_id,provider_id,category_id,service_id,city_id,service_address,description,scheduled_at,urgency,latitude,longitude,contact_name,contact_phone,start_code,eta_minutes,visit_fee,service_amount,tax_amount,discount_amount,total_amount,quoted_amount,coupon_code,expires_at," +
+      "service_label,service_landmark,service_locality,service_city,service_district,service_state,service_pincode,partner_instructions,booked_for_other,source_address_id) " +
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE),?,?,?,?,?,?,?,?,?,?)", args.toArray());
     String code = "DLB" + String.format("%07d", id);
     db.update("UPDATE bookings SET booking_code=? WHERE id=?", code, id);
     db.update("INSERT INTO booking_status_history(booking_id,from_status,to_status,changed_by,actor_role,reason) VALUES(?,NULL,'REQUESTED',?,'CUSTOMER','Booking placed')", id, customerId);

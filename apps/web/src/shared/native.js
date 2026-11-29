@@ -11,7 +11,12 @@ export function haptic(style = 'light') {
   Haptics.impact({ style: style === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light }).catch(() => {});
 }
 
-/** Current GPS position. Asks permission on first use (native) or uses the browser prompt (web). */
+const reasonOf = (msg = '') => (/time.?out|timed out/i.test(msg) ? 'TIMEOUT' : /not enabled|disabled|services|unavailable|turned off/i.test(msg) ? 'UNAVAILABLE' : null);
+
+/**
+ * Current GPS position. Asks permission on first use (native) or uses the browser prompt (web).
+ * Errors carry code DENIED | UNSUPPORTED | FAILED and, for FAILED, reason TIMEOUT | UNAVAILABLE (GPS switched off / no fix) when it can be told.
+ */
 export async function getPosition(timeout = 12000, maxAge = 30000) {
   if (isNative()) {
     let perm = await Geolocation.checkPermissions();
@@ -20,17 +25,36 @@ export async function getPosition(timeout = 12000, maxAge = 30000) {
       perm = await Geolocation.requestPermissions({ permissions: ['location'] });
       if (!ok(perm)) { const e = new Error('Location permission denied'); e.code = 'DENIED'; throw e; }
     }
-    const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout, maximumAge: maxAge });
-    return { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+    try {
+      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout, maximumAge: maxAge });
+      return { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+    } catch (err) { const e = new Error(err?.message || 'Could not get your location'); e.code = 'FAILED'; e.reason = reasonOf(err?.message); throw e; }
   }
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) { const e = new Error('Location is not supported on this device'); e.code = 'UNSUPPORTED'; return reject(e); }
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (err) => { const e = new Error(err.code === 1 ? 'Location permission denied' : 'Could not get your location'); e.code = err.code === 1 ? 'DENIED' : 'FAILED'; reject(e); },
+      (err) => { const e = new Error(err.code === 1 ? 'Location permission denied' : 'Could not get your location'); e.code = err.code === 1 ? 'DENIED' : 'FAILED'; e.reason = err.code === 3 ? 'TIMEOUT' : err.code === 2 ? 'UNAVAILABLE' : null; reject(e); },
       { enableHighAccuracy: true, timeout, maximumAge: maxAge },
     );
   });
+}
+
+/**
+ * Location permission WITHOUT prompting: 'granted' | 'prompt' | 'denied' | 'unavailable' | 'unknown' (e.g. Safari has no Permissions API for geolocation).
+ * Native 'denied' after a request means blocked: the person must open the phone's app settings.
+ */
+export async function getPermissionState() {
+  try {
+    if (isNative()) {
+      const p = await Geolocation.checkPermissions();
+      if (p.location === 'granted' || p.coarseLocation === 'granted') return 'granted';
+      return p.location === 'denied' ? 'denied' : 'prompt';
+    }
+    if (!navigator.geolocation) return 'unavailable';
+    if (!navigator.permissions?.query) return 'unknown';
+    return (await navigator.permissions.query({ name: 'geolocation' })).state;
+  } catch { return 'unknown'; }
 }
 
 /** Online/offline listener that also works inside the native WebView. Returns an unsubscribe function. */

@@ -105,7 +105,8 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
         <article key={r.id} className={`job ${r.urgency === 'URGENT' && r.status === 'REQUESTED' ? 'urgent' : ''}`}>
           <div className="row between"><b>#{r.booking_code}</b><StatusBadge status={r.status} /></div>
           <h3>{r.category_icon} {r.service_name || r.category} · {money(r.total_amount)}</h3>
-          <p><b>{r.customer_name}</b> · {r.service_address}</p>
+          <p><b>{r.contact_name || r.customer_name}</b> · {r.service_address}</p>
+          {r.partner_instructions && <p className="muted">{t('Instructions', 'निर्देश')}: {r.partner_instructions}</p>}
           {r.description && <p className="muted">“{r.description}”</p>}
           <p className="muted small">{r.scheduled_at ? <><CalendarClock size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {dateTime(r.scheduled_at)}</> : <><Zap size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {t('ASAP', 'तुरंत')}</>} · {timeAgo(r.created_at)}</p>
           <JobSteps status={r.status} paid={r.payment_status === 'PAID'} />

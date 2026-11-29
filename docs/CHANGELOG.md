@@ -1,5 +1,10 @@
 # Dialoo — changelog
 
+## Unreleased - Customer location & address management (V17)
+- One location system for customers (header selector, unified "Select service location", Places search, map pin confirmation, structured address form, My Addresses, booking "Service address", Book for someone else). Old picker/city/address code removed. See docs/LOCATION-MANAGEMENT.md.
+- API: address set-default, selected-location persistence, `/serviceability`, booking destination snapshot + serviceability re-check; partner contact/pin released only after acceptance.
+- DB: Flyway V17 (additive, one-default-per-customer enforced, rollback script U17).
+
 ## Premium UI redesign (frontend only)
 - New design tokens (`styles/tokens.css`): palette, radius, 8px spacing, type scale. New shell (`styles/shell.css`): fixed navy gradient sidebar (240px, collapsible to 72px with tooltips, preference saved in localStorage), sticky header (collapse button, location, search, language, notifications, avatar), mobile bottom navigation.
 - Home redesigned (`features/customer/home.css`, `Home.jsx`): 58/42 hero banners using the existing plumber / shop illustrations, quick promo cards, "Services in Minutes" grid (2/3/4/6/7/8 columns by screen), emergency card, coupon cards (conditions shown from the existing coupon fields), compact empty states, pill tabs. Spinners are now skeleton loaders.

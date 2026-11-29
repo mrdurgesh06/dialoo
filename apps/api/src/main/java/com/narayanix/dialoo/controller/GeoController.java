@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.narayanix.dialoo.service.ServiceAreaService;
 import com.narayanix.dialoo.tracking.MapsUsageMeter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,9 +38,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController @RequestMapping("/api/v1/geo")
 public class GeoController {
   private static final Logger log = LoggerFactory.getLogger(GeoController.class);
-  private static final int SERVICEABLE_KM = 60;
 
-  private final JdbcTemplate db; private final ObjectMapper json; private final MapsUsageMeter meter;
+  private final JdbcTemplate db; private final ObjectMapper json; private final MapsUsageMeter meter; private final ServiceAreaService areas;
   private final String apiKey; private final int dailyLimit; private final int perMinute;
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
   private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
@@ -48,9 +48,9 @@ public class GeoController {
     @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 2000; }
   });
 
-  public GeoController(JdbcTemplate db, ObjectMapper json, MapsUsageMeter meter, @Value("${app.maps.server-api-key:}") String apiKey,
+  public GeoController(JdbcTemplate db, ObjectMapper json, MapsUsageMeter meter, ServiceAreaService areas, @Value("${app.maps.server-api-key:}") String apiKey,
                        @Value("${app.geo.geocode-daily-limit:5000}") int dailyLimit, @Value("${app.geo.geocode-per-ip-per-minute:30}") int perMinute) {
-    this.db = db; this.json = json; this.meter = meter; this.apiKey = apiKey == null ? "" : apiKey.trim(); this.dailyLimit = dailyLimit; this.perMinute = perMinute;
+    this.db = db; this.json = json; this.meter = meter; this.areas = areas; this.apiKey = apiKey == null ? "" : apiKey.trim(); this.dailyLimit = dailyLimit; this.perMinute = perMinute;
   }
 
   @GetMapping("/reverse")
@@ -76,12 +76,8 @@ public class GeoController {
   }
 
   private void addNearestCity(Map<String, Object> out, double lat, double lng) {
-    List<Map<String, Object>> rows = db.queryForList(
-      "SELECT id,name, ROUND(6371*2*ASIN(SQRT(POWER(SIN(RADIANS(latitude-?)/2),2)+COS(RADIANS(?))*COS(RADIANS(latitude))*POWER(SIN(RADIANS(longitude-?)/2),2))),1) AS km " +
-      "FROM cities WHERE is_active=TRUE AND latitude IS NOT NULL ORDER BY km ASC LIMIT 1", lat, lat, lng);
-    if (rows.isEmpty()) { out.put("serviceable", false); out.put("cityId", null); out.put("cityName", null); out.put("distanceToCityKm", null); return; }
-    Map<String, Object> c = rows.get(0); double km = ((Number) c.get("km")).doubleValue();
-    out.put("cityId", c.get("id")); out.put("cityName", c.get("name")); out.put("distanceToCityKm", km); out.put("serviceable", km <= SERVICEABLE_KM);
+    ServiceAreaService.Area c = areas.nearestCity(lat, lng);   // same coverage rule as /serviceability and booking creation
+    out.put("cityId", c.cityId()); out.put("cityName", c.cityName()); out.put("distanceToCityKm", c.distanceKm()); out.put("serviceable", c.covered());
   }
 
   /** Offline-safe fallback: nearest street (within 0.6 km) or locality (within 4 km) stored in our database. */

@@ -63,7 +63,7 @@ public class SecurityConfig {
         .requestMatchers("/api/v1/admin/auth/login", "/api/v1/admin/auth/verify", "/api/v1/admin/auth/verify-widget", "/api/v1/admin/auth/forgot", "/api/v1/admin/auth/reset", "/api/v1/admin/auth/change-initial").permitAll()
         .requestMatchers(HttpMethod.GET, "/api/v1/categories", "/api/v1/categories/**", "/api/v1/providers", "/api/v1/providers/**",
           "/api/v1/rentals", "/api/v1/projects", "/api/v1/subscription-plans", "/api/v1/feature-flags", "/api/v1/banners",
-          "/api/v1/cities", "/api/v1/search/**", "/api/v1/geo/**", "/api/v1/coupons/available").permitAll()
+          "/api/v1/cities", "/api/v1/search/**", "/api/v1/geo/**", "/api/v1/serviceability", "/api/v1/coupons/available").permitAll()
         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "SUPPORT")
         // ---- One login = one side. A Consumer session can never call Partner APIs and a Partner session can never call Consumer APIs. ----
         .requestMatchers("/api/v1/provider/**", "/api/v1/providers/apply", "/api/v1/reviews/*/reply").hasAuthority("ACTOR_PROVIDER")

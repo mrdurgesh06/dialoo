@@ -30,7 +30,7 @@ public class CatalogController {
   }
 
   @GetMapping("/cities") public List<Map<String, Object>> cities() {
-    return db.queryForList("SELECT c.id,c.name,d.name AS district,s.name AS state FROM cities c JOIN districts d ON d.id=c.district_id JOIN states s ON s.id=d.state_id WHERE c.is_active=TRUE ORDER BY c.name");
+    return db.queryForList("SELECT c.id,c.name,c.latitude,c.longitude,d.name AS district,s.name AS state FROM cities c JOIN districts d ON d.id=c.district_id JOIN states s ON s.id=d.state_id WHERE c.is_active=TRUE ORDER BY c.name");
   }
 
   @GetMapping("/banners") public List<Map<String, Object>> banners() {

@@ -8,9 +8,9 @@
 .app-shell .topbar{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);display:grid;gap:12px;align-items:center;margin:0;padding:10px 16px;padding-top:calc(10px + var(--sat,0px));
   grid-template-columns:auto 1fr auto;grid-template-areas:"brand city actions" "search search search"}
 .app-shell .brand{grid-area:brand;position:static}.app-shell .brand img{height:34px;display:block}
-.app-shell .city-pill{grid-area:city;justify-self:start}.app-shell .top-actions{grid-area:actions}.app-shell .top-search{grid-area:search}
+.app-shell .top-actions{grid-area:actions}.app-shell .top-search{grid-area:search}
 .app-shell .side-toggle{display:none;grid-area:toggle}
-.app-shell .city-pill{background:var(--blue-soft);color:var(--blue2);border:1px solid transparent;border-radius:var(--radius-sm)}
+
 .app-shell .searchbox input{height:44px;border-radius:var(--radius-sm);background:#F1F5FB;border:1.5px solid transparent;transition:background .15s,border-color .15s,box-shadow .15s}
 .app-shell .searchbox input:hover{background:#EBF0F8}
 .app-shell .searchbox input:focus{background:#fff;border-color:var(--blue);box-shadow:0 0 0 4px rgba(21,93,252,.10)}
@@ -68,7 +68,6 @@
   .app-shell.collapsed .sidenav .side-item:hover::after,.app-shell.collapsed .sidenav .side-item:focus-visible::after{opacity:1;transform:translateY(-50%)}
 }
 @media(min-width:900px) and (max-height:700px){.side-promo{display:none}}
-@media(min-width:900px) and (max-width:1099px){.app-shell .city-pill b{max-width:120px}}
 
 /* ---------- mobile ---------- */
 @media(max-width:899px){

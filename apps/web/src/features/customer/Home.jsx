@@ -5,6 +5,8 @@ import { go } from '../../shared/router.js';
 import { CategoryIcon, ServiceIcon } from '../../shared/icons.jsx';
 import { Empty, Spinner, useT, useToast } from '../../shared/ui.jsx';
 import { ProviderCard } from '../../shared/parts.jsx';
+import { useLocation } from '../../shared/location/locationContext.js';
+import { ServiceabilityNotice } from '../../shared/location/LocationSelector.jsx';
 import './home.css';
 
 /** Existing service illustration (public/service-icons) with an icon fallback if the file is missing. */
@@ -27,7 +29,7 @@ function Rail({ children }) {
 }
 
 export default function Home({ city, user, favs, onFav, onBook, flags, userPos }) {
-  const t = useT(); const toast = useToast();
+  const t = useT(); const toast = useToast(); const { outside } = useLocation();
   const [cats, setCats] = useState(null); const [banners, setBanners] = useState([]); const [coupons, setCoupons] = useState([]);
   const [now, setNow] = useState(null); const [top, setTop] = useState(null); const [again, setAgain] = useState(null);
   const bannerRail = useRef(null); const [allCats, setAllCats] = useState(false);
@@ -35,11 +37,16 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
   const [tab, setTab] = useState('recent'); const [favCache, setFavCache] = useState({});
 
   useEffect(() => { catalogApi.categories().then(setCats).catch(() => setCats([])); catalogApi.banners().then(setBanners).catch(() => {}); catalogApi.coupons().then(setCoupons).catch(() => {}); }, []);
+  // Nearby partners follow the SELECTED service location. `live` drops the answer of an earlier location so it can never replace the current one,
+  // and nothing is requested (or faked) for a place Dialoo does not cover.
   useEffect(() => {
+    if (outside) { setNow([]); setTop([]); return undefined; }
+    let live = true;
     const base = { ...(city ? { cityId: city.id } : {}), ...(userPos ? { lat: userPos.lat, lng: userPos.lng } : {}) };
-    catalogApi.providers({ ...base, available: true, sort: userPos ? 'nearest' : 'fastest', size: 10 }).then(setNow).catch(() => setNow([]));
-    catalogApi.providers({ ...base, sort: 'rating', size: 10 }).then(setTop).catch(() => setTop([]));
-  }, [city, userPos?.lat, userPos?.lng]); // eslint-disable-line
+    catalogApi.providers({ ...base, available: true, sort: userPos ? 'nearest' : 'fastest', size: 10 }).then((r) => { if (live) setNow(r); }).catch(() => { if (live) setNow([]); });
+    catalogApi.providers({ ...base, sort: 'rating', size: 10 }).then((r) => { if (live) setTop(r); }).catch(() => { if (live) setTop([]); });
+    return () => { live = false; };
+  }, [city?.id, userPos?.lat, userPos?.lng, outside]); // eslint-disable-line
   useEffect(() => {
     if (!user) { setAgain(null); return; }
     customerApi.bookings().then(async (bs) => {
@@ -89,6 +96,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
 
   return (
     <div className="home">
+      <ServiceabilityNotice />
       {/* A. hero promotions */}
       <div className="hero-grid">
         <button className="promo promo-blue" onClick={bookPlumber}>

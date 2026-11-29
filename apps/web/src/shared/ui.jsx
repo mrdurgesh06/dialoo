@@ -84,7 +84,7 @@ export function Empty({ icon = <FolderOpen size={26} aria-hidden="true" />, titl
 }
 
 const sheetStack = [];
-export function Sheet({ open, onClose, title, children, wide }) {
+export function Sheet({ open, onClose, title, children, wide, className = '' }) {
   const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
     if (!open) return undefined;
@@ -107,7 +107,7 @@ export function Sheet({ open, onClose, title, children, wide }) {
   if (!open) return null;
   return (
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`sheet ${wide ? 'wide' : ''} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-head"><h3>{title}</h3><button className="icon-btn" aria-label="Close" onClick={onClose}><X size={18} aria-hidden="true" /></button></div>
         <div className="sheet-body">{children}</div>
       </div>

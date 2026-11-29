@@ -18,12 +18,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/v1")
 public class BookingController {
   public record BookingCreate(@NotNull Long providerId, Long serviceId, @NotBlank @Size(max = 500) String serviceAddress, @Size(max = 1000) String description,
-      String scheduledAt, String urgency, @Size(max = 30) String couponCode, @Size(max = 120) String contactName, @Size(max = 20) String contactPhone, Double latitude, Double longitude) {}
+      String scheduledAt, String urgency, @Size(max = 30) String couponCode, @Size(max = 120) String contactName, @Size(max = 20) String contactPhone,
+      @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude,
+      @Size(max = 40) String label, @Size(max = 120) String landmark, @Size(max = 120) String locality, @Size(max = 100) String city,
+      @Size(max = 80) String district, @Size(max = 80) String state, @Size(max = 10) String pincode, @Size(max = 300) String partnerInstructions, Boolean forSomeoneElse, Long sourceAddressId) {}
   public record StatusUpdate(@NotBlank String status, @Size(max = 255) String reason, @Pattern(regexp = "([0-9]{4})?") String startCode, @DecimalMin("0.0") BigDecimal finalAmount) {}
   public record ReviewCreate(@NotNull Long bookingId, @Min(1) @Max(5) int rating, @Size(max = 1000) String comment) {}
   public record ReplyReq(@NotBlank @Size(max = 1000) String response) {}
   public record MessageReq(@NotBlank @Size(max = 1000) String body) {}
 
+  private static final java.util.Set<String> ACTIVE_FOR_PARTNER = java.util.Set.of("ACCEPTED", "ON_THE_WAY", "IN_PROGRESS");
   private final JdbcTemplate db; private final CurrentUser me; private final BookingService bookings; private final NotificationService notify; private final Sql sql;
   public BookingController(JdbcTemplate db, CurrentUser me, BookingService bookings, NotificationService notify, Sql sql) {
     this.db = db; this.me = me; this.bookings = bookings; this.notify = notify; this.sql = sql;
@@ -31,7 +35,8 @@ public class BookingController {
 
   @PostMapping("/bookings") public Map<String, Object> create(@Valid @RequestBody BookingCreate r, Authentication a) {
     return bookings.create(me.id(a), new BookingService.CreateRequest(r.providerId(), r.serviceId(), r.serviceAddress(), r.description(), r.scheduledAt(),
-      r.urgency(), r.couponCode(), r.contactName(), r.contactPhone(), r.latitude(), r.longitude()));
+      r.urgency(), r.couponCode(), r.contactName(), r.contactPhone(), r.latitude(), r.longitude(),
+      r.label(), r.landmark(), r.locality(), r.city(), r.district(), r.state(), r.pincode(), r.partnerInstructions(), Boolean.TRUE.equals(r.forSomeoneElse()), r.sourceAddressId()));
   }
 
   @GetMapping("/bookings") public List<Map<String, Object>> mine(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size, Authentication a) {
@@ -47,7 +52,11 @@ public class BookingController {
     Map<String, Object> d = new LinkedHashMap<>(bookings.detailFor(id));
     boolean isCustomer = ((Number) d.get("customer_id")).longValue() == uid;
     String status = (String) d.get("status");
-    if (!isCustomer) d.remove("start_code");
+    if (!isCustomer) {
+      d.remove("start_code"); d.remove("source_address_id");
+      // The partner sees the recipient's number, the pin and the instructions only once they have accepted the job (and not after it was refused / cancelled / expired).
+      if (!ACTIVE_FOR_PARTNER.contains(status) && !"COMPLETED".equals(status)) { d.remove("contact_phone"); d.remove("partner_instructions"); d.remove("latitude"); d.remove("longitude"); }
+    }
     else if (BookingService.TERMINAL.contains(status)) d.remove("start_code");
     if (isCustomer && (status.equals("REQUESTED") || BookingService.TERMINAL.contains(status) && !status.equals("COMPLETED"))) d.remove("provider_phone");
     d.put("timeline", bookings.timeline(id));
