@@ -46,6 +46,20 @@ public class BookingController {
       "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.customer_id=? ORDER BY b.created_at DESC LIMIT ? OFFSET ?", me.id(a), s, p * s);
   }
 
+  /**
+   * Home-page "Active Booking" cards: the customer's non-terminal bookings, most urgent first (partner arrived, on the way, in progress, accepted, requested).
+   * No start code, phone or coordinates here - those stay on the detail endpoint. journeyState tells the client whether the partner has arrived
+   * (ARRIVED is a tracking-session state; the booking itself stays ON_THE_WAY until the start code is verified).
+   */
+  @GetMapping("/bookings/active") public List<Map<String, Object>> active(Authentication a) {
+    return db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.updated_at,b.scheduled_at,b.eta_minutes,b.provider_id,b.total_amount," +
+      "p.business_name,p.avatar_emoji,c.name AS category,c.icon AS category_icon,s.name AS service_name," +
+      "(SELECT ts.status FROM tracking_sessions ts WHERE ts.booking_id=b.id ORDER BY ts.id DESC LIMIT 1) AS journey_state " +
+      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
+      "WHERE b.customer_id=? AND b.status IN ('REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS') " +
+      "ORDER BY FIELD(b.status,'ON_THE_WAY','IN_PROGRESS','ACCEPTED','REQUESTED'), b.created_at DESC LIMIT 20", me.id(a));
+  }
+
   /** Tracking screen: details + timeline. The start code is shown only to the customer; the provider phone only after acceptance. */
   @GetMapping("/bookings/{id}") public Map<String, Object> detail(@PathVariable long id, Authentication a) {
     long uid = me.id(a); access(id, uid);

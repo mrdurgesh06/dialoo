@@ -1,12 +1,20 @@
 package com.narayanix.dialoo.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Event-driven notifications (SRS 29). A business action calls one method here; this class fans out to the
@@ -15,13 +23,50 @@ import org.springframework.stereotype.Service;
 @Service
 public class NotificationService {
   private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
-  private final JdbcTemplate db; private final ObjectMapper json;
-  public NotificationService(JdbcTemplate db, ObjectMapper json) { this.db = db; this.json = json; }
+  private final JdbcTemplate db; private final ObjectMapper json; private final FcmService fcm; private final SimpMessagingTemplate ws;
+  public NotificationService(JdbcTemplate db, ObjectMapper json, FcmService fcm, SimpMessagingTemplate ws) { this.db = db; this.json = json; this.fcm = fcm; this.ws = ws; }
 
+  /**
+   * Stores the in-app notification, then - only after the surrounding transaction committed - sends the FCM push and a lightweight
+   * WebSocket "something changed" event on /user/queue/bookings. A booking notification of the same type for the same booking is stored
+   * once (dedupe_key), so a retried transition can neither duplicate the list entry nor the push.
+   */
   public void toUser(Long userId, String type, String title, String body, String entityType, Long entityId, String audience, String priority) {
     if (userId == null) return;
-    db.update("INSERT INTO notifications(user_id,type,title,body,entity_type,entity_id,audience,priority) VALUES(?,?,?,?,?,?,?,?)",
-      userId, type, clip(title, 160), clip(body, 500), entityType, entityId, audience, priority);
+    String dedupe = "BOOKING".equals(entityType) && entityId != null && !"CHAT_MESSAGE".equals(type) ? type + ":" + entityId : null;
+    final String t = clip(title, 160), b = clip(body, 500);
+    KeyHolder kh = new GeneratedKeyHolder();
+    int n = db.update(con -> {
+      PreparedStatement ps = con.prepareStatement("INSERT IGNORE INTO notifications(user_id,type,title,body,entity_type,entity_id,audience,priority,dedupe_key) VALUES(?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+      ps.setLong(1, userId); ps.setString(2, type); ps.setString(3, t); ps.setString(4, b); ps.setString(5, entityType);
+      if (entityId == null) ps.setNull(6, java.sql.Types.BIGINT); else ps.setLong(6, entityId);
+      ps.setString(7, audience); ps.setString(8, priority); ps.setString(9, dedupe);
+      return ps;
+    }, kh);
+    if (n == 0 || kh.getKey() == null) return;          // duplicate: already stored and already pushed
+    final long notificationId = kh.getKey().longValue();
+    if ("ADMIN".equals(audience)) return;
+    afterCommit(() -> {
+      fcm.dispatch(userId, notificationId, type, audience, t, b, entityType, entityId, priority);
+      publishUserEvent(userId, notificationId, type, entityType, entityId);
+    });
+  }
+
+  private void publishUserEvent(long userId, long notificationId, String type, String entityType, Long entityId) {
+    try {
+      List<String> phones = db.queryForList("SELECT phone FROM users WHERE id=?", String.class, userId);
+      if (phones.isEmpty()) return;
+      Map<String, Object> ev = new LinkedHashMap<>();
+      ev.put("type", type); ev.put("notificationId", notificationId); ev.put("ts", System.currentTimeMillis());
+      if ("BOOKING".equals(entityType) && entityId != null) ev.put("bookingId", entityId);
+      ws.convertAndSendToUser(phones.get(0), "/queue/bookings", ev);      // WsUser.getName() is the phone number
+    } catch (RuntimeException e) { log.debug("user event skipped: {}", e.getMessage()); }
+  }
+
+  private static void afterCommit(Runnable r) {
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() { @Override public void afterCommit() { r.run(); } });
+    } else r.run();
   }
 
   public void toStaff(String type, String title, String body, String entityType, Long entityId, String priority) {
