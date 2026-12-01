@@ -8,8 +8,8 @@
 | Reverse geocoding | Geocoding API | **our server** (`GET /geo/reverse`) | **Server key** |
 | Route, distance, ETA | Routes API – `computeRoutes` | **our server** | **Server key** |
 
-The Android/iOS apps are a Capacitor WebView, so the **map runs in the web layer**: no Maps SDK for Android / iOS and no native keys are needed.
-Enable only the four APIs above.
+The old Capacitor apps (`apps/mobile`) run the map in the web layer, so they need no native key. The **native Flutter app** (`apps/Dialoo_App`, `google_maps_flutter`) draws the map with the **Maps SDK for Android / iOS** and needs its own **native key** - see section 6. The backend needs nothing extra for it: the map itself is never drawn by the server, and the server key (Routes + Geocoding) is the same for web and app.
+Enable the four APIs above (web + server) and, for the Flutter app, **Maps SDK for Android** (+ *Maps SDK for iOS* later).
 
 ## 2. Create the keys (Google Cloud Console → APIs & Services → Credentials)
 1. Create a project, **enable billing**, enable: Maps JavaScript API, Places API (New), Geocoding API, Routes API.
@@ -33,3 +33,43 @@ Per journey of ~25 min: Routes ≈ 1 initial + 5 refreshes + a few deviations �
 
 ## 5. Licensing notes
 Google imagery/attribution is displayed by the SDK – do not hide it. Routes/polylines are kept **in memory only** and dropped when the journey ends; only `place_id` and the customer's own chosen coordinates are stored (allowed). Do not store geocoder results beyond that.
+
+## 6. Flutter app (native Android) - the Android key
+Three different keys, three different places. Never reuse one for another:
+
+| Key | Application restriction | API restriction | Lives in |
+|---|---|---|---|
+| Browser key | Websites (HTTP referrers) | Maps JavaScript API, Places API (New) | `VITE_GOOGLE_MAPS_API_KEY` (web build) |
+| Server key | none / IP | Routes API, Geocoding API | `GOOGLE_MAPS_SERVER_API_KEY` (Render, backend) |
+| **Android key** | **Android apps**: package `com.narayanix.dialoo` + SHA-1 | **Maps SDK for Android** | `android/local.properties` -> `MAPS_API_KEY=` (app build) |
+
+A browser key (referrer-restricted) put into the app gives a **grey/blank map with the Google logo**, because the Android SDK sends the package name + SHA-1, not a referrer.
+
+Steps:
+1. Cloud Console -> *APIs & Services -> Library* -> enable **Maps SDK for Android**. Billing must be on.
+2. *Credentials -> Create credentials -> API key* -> name it `dialoo-android`.
+   * Application restrictions -> **Android apps** -> add package `com.narayanix.dialoo` + the SHA-1 of **every** keystore you run from (debug on each developer PC, the release/upload key, and the Play App Signing key once you publish).
+   * API restrictions -> **Restrict key** -> *Maps SDK for Android* only.
+3. Put it in `apps/Dialoo_App/android/local.properties` (this file is git-ignored):
+   ```
+   MAPS_API_KEY=AIza...your-android-key
+   ```
+   or set the environment variable `MAPS_API_KEY` (CI), or pass `-PMAPS_API_KEY=...`. `build.gradle.kts` writes it into the manifest placeholder; a release build **fails** if it is missing, a debug build prints a warning.
+4. Get the SHA-1 (Windows):
+   ```powershell
+   cd apps\Dialoo_App\android
+   .\gradlew signingReport
+   # or
+   keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android
+   ```
+5. Rebuild completely (a manifest placeholder change needs a fresh build): `flutter clean && flutter run`.
+
+Troubleshooting - the exact reason is printed by the SDK:
+```powershell
+adb logcat | findstr /i "Google Maps Authorization"
+```
+* `Authorization failure ... Ensure that the "Maps SDK for Android" is enabled` -> step 1.
+* `... Android Application (<SHA-1>);<package>` -> that exact SHA-1 + package is missing in the key's restriction (step 2). The log line shows the values to add.
+* `API project is not authorized` / `This API project is not authorized to use this API` -> wrong API enabled or billing off.
+* Map shows but tiles never load on the emulator -> use an emulator image **with Google Play / Google APIs**.
+* If the key was ever committed to a public repository, **rotate it** (create a new key, delete the old one) - restrictions limit the damage but do not replace rotation.

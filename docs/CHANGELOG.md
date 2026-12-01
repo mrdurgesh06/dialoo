@@ -1,6 +1,10 @@
 # Dialoo — changelog
 
-## Unreleased - Customer location & address management (V17)
+## Unreleased - Separate MSG91 widgets for web and mobile + Android Maps key
+- OTP: web and the Flutter app now use **two separate MSG91 widgets**: `MSG91_WEB_WIDGET_ID` / `MSG91_WEB_TOKEN_AUTH` and `MSG91_MOBILE_WIDGET_ID` / `MSG91_MOBILE_TOKEN_AUTH` (one shared secret `MSG91_AUTH_KEY`). `GET /auth/otp/config?platform=mobile` returns the mobile widget; no parameter (website, admin console) returns the web widget. Old `MSG91_WIDGET_ID` / `MSG91_TOKEN_AUTH` still work as the web pair; empty `MSG91_MOBILE_*` falls back to the web widget. Token verification (`/auth/otp/widget-verify`) is unchanged - it only needs the Authkey. Tests: `Msg91WidgetVerifierTest`.
+- Flutter app: the Google Maps **Android key** is no longer hard-coded in `android/app/build.gradle.kts`; it is read from `android/local.properties` (`MAPS_API_KEY=`), the `MAPS_API_KEY` environment variable or `-PMAPS_API_KEY`. Release builds fail if it is missing. `docs/GOOGLE-MAPS-SETUP.md` now documents the native Android key (Maps SDK for Android + package name + SHA-1).
+
+## Customer location & address management (V17)
 - One location system for customers (header selector, unified "Select service location", Places search, map pin confirmation, structured address form, My Addresses, booking "Service address", Book for someone else). Old picker/city/address code removed. See docs/LOCATION-MANAGEMENT.md.
 - API: address set-default, selected-location persistence, `/serviceability`, booking destination snapshot + serviceability re-check; partner contact/pin released only after acceptance.
 - DB: Flyway V17 (additive, one-default-per-customer enforced, rollback script U17).

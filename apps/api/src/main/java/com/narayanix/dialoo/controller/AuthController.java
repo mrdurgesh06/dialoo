@@ -51,24 +51,26 @@ public class AuthController {
  }
 
  // ---- New: passwordless OTP flow (SRS 10.1, 21) ----
- /** Tells the website how to run OTP login: local (server SMS) or msg91-widget (browser widget + server token check). */
- @GetMapping("/otp/config") public Map<String,Object> otpConfig(){
-   if(!widget.enabled()) return Map.of("mode","local");
-   return Map.of("mode","msg91-widget","widgetId",widget.widgetId(),"tokenAuth",widget.tokenAuth());
+ /** Tells the client how to run OTP login: local (server SMS) or msg91-widget (client widget + server token check).
+  * ?platform=mobile returns the MOBILE widget (MSG91_MOBILE_*); anything else (the website sends nothing) returns the WEB widget (MSG91_WEB_*). */
+ @GetMapping("/otp/config") public Map<String,Object> otpConfig(@RequestParam(required=false) String platform){
+   Msg91WidgetVerifier.Platform p=Msg91WidgetVerifier.Platform.of(platform);
+   if(!widget.enabled(p)) return Map.of("mode","local","platform",p.wire());
+   return Map.of("mode","msg91-widget","platform",p.wire(),"widgetId",widget.widgetId(p),"tokenAuth",widget.tokenAuth(p));
  }
  @PostMapping("/otp/widget-verify") public Map<String,Object> otpWidgetVerify(@Valid @RequestBody WidgetVerify r,HttpServletRequest req){
-   if(!widget.enabled()) throw new IllegalArgumentException("OTP widget login is not enabled");
+   if(!widget.anyEnabled()) throw new IllegalArgumentException("OTP widget login is not enabled");
    return completeOtpLogin(widget.verify(r.accessToken()),r.actor(),r.acceptedTerms(),req);
  }
  @PostMapping("/otp/request") public Map<String,Object> otpRequest(@Valid @RequestBody OtpRequest r,HttpServletRequest req){
-   if(widget.enabled()) throw new IllegalArgumentException("Please use the OTP widget to sign in");
+   if(widget.anyEnabled()) throw new IllegalArgumentException("Please use the OTP widget to sign in");
    var issued=otp.request(r.mobile(),req.getRemoteAddr());
    Map<String,Object> out=new HashMap<>(); out.put("message","OTP sent"); out.put("expiresInSeconds",issued.expiresInSeconds()); out.put("resendInSeconds",issued.resendInSeconds());
    if(issued.devOtp()!=null) out.put("devOtp",issued.devOtp()); // only when app.otp.dev-mode=true
    return out;
  }
  @PostMapping("/otp/verify") public Map<String,Object> otpVerify(@Valid @RequestBody OtpVerify r,HttpServletRequest req){
-   if(widget.enabled()) throw new IllegalArgumentException("Please use the OTP widget to sign in");
+   if(widget.anyEnabled()) throw new IllegalArgumentException("Please use the OTP widget to sign in");
    return completeOtpLogin(otp.verify(r.mobile(),r.otp()),r.actor(),r.acceptedTerms(),req);
  }
  private Map<String,Object> completeOtpLogin(String mobile,String actor,Boolean acceptedTerms,HttpServletRequest req){

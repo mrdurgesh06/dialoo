@@ -14,35 +14,77 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * MSG91 OTP Widget support. The browser sends/verifies the OTP through the MSG91 widget and receives a JWT
- * access token. This service re-verifies that token server-side with the secret Authkey and returns the
- * mobile number MSG91 itself verified - the mobile number sent by the browser is never trusted.
- * Enabled automatically when MSG91_WIDGET_ID, MSG91_TOKEN_AUTH and MSG91_AUTH_KEY are all set.
+ * MSG91 OTP Widget support. The browser / the native app sends and verifies the OTP through its MSG91 widget and
+ * receives a JWT access token. This service re-verifies that token server-side with the secret Authkey and returns
+ * the mobile number MSG91 itself verified - the mobile number sent by the client is never trusted.
+ *
+ * <p>Web and mobile use two separate MSG91 widgets (each has its own widgetId + tokenAuth):
+ * <ul>
+ *   <li>web:    MSG91_WEB_WIDGET_ID    + MSG91_WEB_TOKEN_AUTH</li>
+ *   <li>mobile: MSG91_MOBILE_WIDGET_ID + MSG91_MOBILE_TOKEN_AUTH</li>
+ *   <li>MSG91_AUTH_KEY (one secret per MSG91 account) is shared and never leaves the server.</li>
+ * </ul>
+ * Backward compatible: the old MSG91_WIDGET_ID / MSG91_TOKEN_AUTH act as the WEB pair when the new WEB variables are
+ * empty, and a platform whose own pair is empty falls back to the web pair (so a deployment that only has the old
+ * variables keeps working for both). A platform is enabled when its resolved pair and the Authkey are all set.
  */
 @Service
 public class Msg91WidgetVerifier {
+  /** Which client is asking. Anything other than "mobile" is treated as web. */
+  public enum Platform {
+    WEB, MOBILE;
+    public static Platform of(String raw) {
+      String v = raw == null ? "" : raw.trim().toLowerCase();
+      return v.equals("mobile") || v.equals("app") || v.equals("android") || v.equals("ios") ? MOBILE : WEB;
+    }
+    public String wire() { return this == MOBILE ? "mobile" : "web"; }
+  }
+
   private static final Logger log = LoggerFactory.getLogger(Msg91WidgetVerifier.class);
   private static final String VERIFY_URL = "https://control.msg91.com/api/v5/widget/verifyAccessToken";
   private static final long REPLAY_WINDOW_MS = 15 * 60 * 1000L;
 
-  private final String widgetId, tokenAuth, authKey;
+  private record Pair(String widgetId, String tokenAuth) {
+    boolean complete() { return !widgetId.isBlank() && !tokenAuth.isBlank(); }
+  }
+
+  private final Pair web, mobile;
+  private final String authKey;
   private final RestClient client = RestClient.builder().build();
   private final Map<String, Long> usedTokens = new ConcurrentHashMap<>();
 
-  public Msg91WidgetVerifier(@Value("${app.otp.msg91.widget-id:}") String widgetId,
-      @Value("${app.otp.msg91.token-auth:}") String tokenAuth,
+  public Msg91WidgetVerifier(
+      @Value("${app.otp.msg91.web.widget-id:}") String webWidgetId,
+      @Value("${app.otp.msg91.web.token-auth:}") String webTokenAuth,
+      @Value("${app.otp.msg91.mobile.widget-id:}") String mobileWidgetId,
+      @Value("${app.otp.msg91.mobile.token-auth:}") String mobileTokenAuth,
+      @Value("${app.otp.msg91.widget-id:}") String legacyWidgetId,
+      @Value("${app.otp.msg91.token-auth:}") String legacyTokenAuth,
       @Value("${app.otp.msg91.auth-key:}") String authKey) {
-    this.widgetId = widgetId.trim(); this.tokenAuth = tokenAuth.trim(); this.authKey = authKey.trim();
+    Pair w = new Pair(webWidgetId.trim(), webTokenAuth.trim());
+    if (!w.complete()) w = new Pair(legacyWidgetId.trim(), legacyTokenAuth.trim());
+    Pair m = new Pair(mobileWidgetId.trim(), mobileTokenAuth.trim());
+    if (!m.complete()) m = w; // mobile not configured separately -> reuse the web widget
+    this.web = w; this.mobile = m; this.authKey = authKey.trim();
   }
 
-  public boolean enabled() { return !widgetId.isBlank() && !tokenAuth.isBlank() && !authKey.isBlank(); }
-  /** widgetId and tokenAuth are public by design (MSG91 embeds them in the browser); Authkey never leaves the server. */
-  public String widgetId() { return widgetId; }
-  public String tokenAuth() { return tokenAuth; }
+  private Pair pair(Platform p) { return p == Platform.MOBILE ? mobile : web; }
+
+  /** Web widget enabled. Used by the admin console (browser only) and as the default everywhere. */
+  public boolean enabled() { return enabled(Platform.WEB); }
+  public boolean enabled(Platform p) { return !authKey.isBlank() && pair(p).complete(); }
+  /** True when at least one platform runs on the widget - the local /otp/request + /otp/verify endpoints are then closed. */
+  public boolean anyEnabled() { return enabled(Platform.WEB) || enabled(Platform.MOBILE); }
+
+  /** widgetId and tokenAuth are public by design (MSG91 embeds them in the client); Authkey never leaves the server. */
+  public String widgetId(Platform p) { return pair(p).widgetId(); }
+  public String tokenAuth(Platform p) { return pair(p).tokenAuth(); }
+  public String widgetId() { return widgetId(Platform.WEB); }
+  public String tokenAuth() { return tokenAuth(Platform.WEB); }
 
   /** Returns the verified 10-digit Indian mobile number, or throws IllegalArgumentException. */
   public String verify(String accessToken) {
-    if (!enabled()) throw new IllegalStateException("MSG91 OTP widget is not configured on the server");
+    if (!anyEnabled()) throw new IllegalStateException("MSG91 OTP widget is not configured on the server");
     if (accessToken == null || accessToken.length() < 20 || accessToken.length() > 4000) throw new IllegalArgumentException("OTP verification failed. Please try again.");
     long now = System.currentTimeMillis();
     usedTokens.values().removeIf(t -> now - t > REPLAY_WINDOW_MS);

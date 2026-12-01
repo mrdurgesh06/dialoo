@@ -49,11 +49,19 @@ app:
     max-attempts: 5
     max-requests-per-ip-10-min: 20
     dev-mode: ${OTP_DEV_MODE:false}
-    # MSG91 OTP Widget login (no DLT template needed on our side). All three must be set to enable it.
+    # MSG91 OTP Widget login (no DLT template needed on our side).
+    # Web and mobile use two SEPARATE MSG91 widgets. A platform is enabled when its widget-id + token-auth AND the auth-key are set.
     msg91:
+      web:
+        widget-id: ${MSG91_WEB_WIDGET_ID:}
+        token-auth: ${MSG91_WEB_TOKEN_AUTH:}
+      mobile:                      # served to the Flutter app via GET /auth/otp/config?platform=mobile
+        widget-id: ${MSG91_MOBILE_WIDGET_ID:}
+        token-auth: ${MSG91_MOBILE_TOKEN_AUTH:}
+      # Legacy single-widget variables: used as the WEB pair when MSG91_WEB_* are empty (old deployments keep working).
       widget-id: ${MSG91_WIDGET_ID:}
       token-auth: ${MSG91_TOKEN_AUTH:}
-      auth-key: ${MSG91_AUTH_KEY:}
+      auth-key: ${MSG91_AUTH_KEY:}     # one secret for the whole MSG91 account, shared by both widgets, server-side only
   cors:
     # Comma-separated list of allowed browser origins
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}

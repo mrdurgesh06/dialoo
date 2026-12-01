@@ -72,7 +72,7 @@ jdbc:mysql://<server>.mysql.database.azure.com:3306/dialoodb?sslMode=REQUIRED&se
 
 ## Production checklist (real users se pehle)
 - [ ] Render plan `free` → `starter` (sleep band, zyada RAM)
-- [ ] `OTP_DEV_MODE=false`, `MSG91_WIDGET_ID` + `MSG91_TOKEN_AUTH` + `MSG91_AUTH_KEY` (customer login), admin OTP ke liye `SMS_PROVIDER`
+- [ ] `OTP_DEV_MODE=false`, `MSG91_WEB_WIDGET_ID` + `MSG91_WEB_TOKEN_AUTH` + `MSG91_MOBILE_WIDGET_ID` + `MSG91_MOBILE_TOKEN_AUTH` + `MSG91_AUTH_KEY` (customer login), admin OTP ke liye `SMS_PROVIDER`
 - [ ] `FLYWAY_EXTRA_LOCATION=classpath:db/none` (demo providers nahi)
 - [ ] Custom domain (API + website), `FRONTEND_ORIGIN` me wahi domain
 - [ ] Azure MySQL: automated backups on, firewall sirf Render IPs ke liye
@@ -97,10 +97,12 @@ jdbc:mysql://<server>.mysql.database.azure.com:3306/dialoodb?sslMode=REQUIRED&se
 
 Customer ka OTP login MSG91 widget se chalta hai: SMS MSG91 bhejta hai, code Dialoo ke apne 6 boxes me daalte hain, aur server MSG91 se token dobara verify karke login karata hai.
 
-1. MSG91 dashboard → **OTP** → apna widget (SMS channel enable) → **Widget ID** aur **Token (tokenAuth)** copy karein.
+1. MSG91 dashboard → **OTP** me **do alag widgets** banayein (SMS channel enable): ek **Web** ke liye, ek **Mobile app** ke liye. Dono ka **Widget ID** aur **Token (tokenAuth)** alag copy karein.
 2. Dashboard → **Authkey** copy karein (secret hai, sirf server par).
 3. Authkey ki **IP Security** me Render API ke outbound IPs whitelist karein (ya testing ke liye IP security off karein). Warna server ka verify call fail ho sakta hai. Render → dialoo-api → Connect → Outbound me IPs milte hain.
-4. Render → `dialoo-api` → Environment me set karein: `MSG91_WIDGET_ID`, `MSG91_TOKEN_AUTH`, `MSG91_AUTH_KEY`, `OTP_DEV_MODE=false`. Teeno MSG91 variables set honge tabhi widget mode chalu hoga.
+4. Render → `dialoo-api` → Environment me set karein: `MSG91_WEB_WIDGET_ID`, `MSG91_WEB_TOKEN_AUTH`, `MSG91_MOBILE_WIDGET_ID`, `MSG91_MOBILE_TOKEN_AUTH`, `MSG91_AUTH_KEY` (ek hi, dono widgets ke liye), `OTP_DEV_MODE=false`. Jis platform ki widget-id + tokenAuth + `MSG91_AUTH_KEY` teeno set hon, wahi platform widget mode me chalega.
+   - Website `GET /auth/otp/config` se **web** widget leti hai; Flutter app `GET /auth/otp/config?platform=mobile` se **mobile** widget leti hai. App me koi alag key/build setting nahi chahiye.
+   - Purane `MSG91_WIDGET_ID` / `MSG91_TOKEN_AUTH` abhi bhi **web** widget ki tarah kaam karte hain (pehle `MSG91_WEB_*` dekha jata hai). `MSG91_MOBILE_*` khaali ho to app web wala widget hi use karti hai.
 5. Redeploy karke apne number se login try karein.
 
 **Dhyan dein:** ye sirf customer OTP login ko cover karta hai. Admin login 2FA aur Forgot password abhi bhi server-side SMS (`SMS_PROVIDER`) se chalte hain, jiske liye DLT template chahiye.

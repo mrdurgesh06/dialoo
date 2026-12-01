@@ -1,7 +1,7 @@
 // Builds ../web for the native shell.  Usage: node scripts/build-web.mjs production|androiddev|iosdev
 //  - production : needs apps/web/.env.production with a real public HTTPS API URL (blocks localhost / placeholder values)
-//  - androiddev : API defaults to http://10.0.2.2:8080/api/v1  (Android emulator -> PC)
-//  - iosdev     : API defaults to http://localhost:8080/api/v1 (iOS simulator -> Mac)
+//  - androiddev : API defaults to https://dialoo.onrender.com/api/v1  (Android emulator -> PC)
+//  - iosdev     : API defaults to https://dialoo.onrender.com/api/v1 (iOS simulator -> Mac)
 // For dev modes you can override the API address:  VITE_API_BASE_URL=http://192.168.1.10:8080/api/v1 npm run android:sync:dev
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,9 +26,9 @@ if (mode === 'production') {
   }
   console.log('[Dialoo] Release API URL OK:', url);
 } else if (mode === 'androiddev') {
-  env.VITE_API_BASE_URL ||= 'http://10.0.2.2:8080/api/v1';
+  env.VITE_API_BASE_URL ||= 'https://dialoo.onrender.com/api/v1';
 } else if (mode === 'iosdev') {
-  env.VITE_API_BASE_URL ||= 'http://localhost:8080/api/v1';
+  env.VITE_API_BASE_URL ||= 'https://dialoo.onrender.com/api/v1';
 } else {
   console.error('Usage: node scripts/build-web.mjs production|androiddev|iosdev');
   process.exit(1);

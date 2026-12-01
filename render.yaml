@@ -42,13 +42,18 @@ services:
         value: "false"
       - key: SMS_PROVIDER
         value: log                     # log = no server SMS (admin/forgot-password OTP need a sender) | msg91 (needs DLT template) | twilio
-      # --- MSG91 OTP Widget login (customer OTP login). All three must be set to enable it. ---
-      - key: MSG91_WIDGET_ID
+      # --- MSG91 OTP Widget login: separate widget for WEB and for the MOBILE app. ---
+      # A platform turns on when its widgetId + tokenAuth and MSG91_AUTH_KEY are set.
+      - key: MSG91_WEB_WIDGET_ID
         sync: false
-      - key: MSG91_TOKEN_AUTH
+      - key: MSG91_WEB_TOKEN_AUTH
+        sync: false
+      - key: MSG91_MOBILE_WIDGET_ID
+        sync: false
+      - key: MSG91_MOBILE_TOKEN_AUTH
         sync: false
       - key: MSG91_AUTH_KEY
-        sync: false                    # secret - server-side only (verifies the widget token)
+        sync: false                    # secret - server-side only (verifies the widget token of BOTH widgets)
       # --- Live tracking (Google Maps Platform, SERVER key: Routes API + Geocoding API only) ---
       - key: GOOGLE_MAPS_SERVER_API_KEY
         sync: false                    # without it, tracking still works with a straight-line ETA estimate
