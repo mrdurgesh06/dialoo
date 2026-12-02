@@ -75,7 +75,8 @@ public class FcmService {
 
   /** Queues a push for one stored notification. Call only AFTER the surrounding transaction committed. */
   public void dispatch(long userId, long notificationId, String type, String audience, String title, String body, String entityType, Long entityId, String priority) {
-    if (!enabled || "ADMIN".equals(audience)) return;
+    if ("ADMIN".equals(audience)) return;
+    if (!enabled) { log.warn("FCM disabled; notification {} not dispatched", notificationId); return; }
     pool.execute(() -> {
       try { deliver(userId, notificationId, type, audience, title, body, entityType, entityId, priority); }
       catch (Exception e) { log.warn("Push dispatch failed for notification {}: {}", notificationId, e.getMessage()); }
@@ -86,6 +87,7 @@ public class FcmService {
     String actor = "PROVIDER".equals(audience) ? "PROVIDER" : "CUSTOMER";
     List<Map<String, Object>> tokens = db.queryForList(
       "SELECT id, token, language FROM device_tokens WHERE user_id=? AND disabled_at IS NULL AND (actor IS NULL OR actor=?) AND platform IN ('ANDROID','IOS')", userId, actor);
+    log.info("FCM notification {} eligible devices: {}", notificationId, tokens.size());
     if (tokens.isEmpty()) return;
     List<String> prefs = db.queryForList("SELECT preferred_language FROM users WHERE id=?", String.class, userId);
     String userLang = prefs.isEmpty() ? null : prefs.get(0);
@@ -122,10 +124,12 @@ public class FcmService {
       try {
         FirebaseMessaging.getInstance().send(msg);
         record(notificationId, tokenId, "SENT", attempt, null);
+        log.info("FCM accepted notification {} device {}", notificationId, tokenId);
         return;
       } catch (FirebaseMessagingException e) {
         MessagingErrorCode c = e.getMessagingErrorCode();
-        if (c == MessagingErrorCode.UNREGISTERED || c == MessagingErrorCode.SENDER_ID_MISMATCH || c == MessagingErrorCode.INVALID_ARGUMENT) {
+        log.warn("FCM notification {} device {} error {}", notificationId, tokenId, c);
+        if (c == MessagingErrorCode.UNREGISTERED || c == MessagingErrorCode.SENDER_ID_MISMATCH) {
           db.update("UPDATE device_tokens SET disabled_at=UTC_TIMESTAMP() WHERE id=?", tokenId);
           record(notificationId, tokenId, "INVALID_TOKEN", attempt, String.valueOf(c));
           return;
