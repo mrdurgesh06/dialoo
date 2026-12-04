@@ -1,5 +1,7 @@
 package com.narayanix.dialoo.controller;
 
+import com.narayanix.dialoo.media.ProfileMediaService;
+
 import com.narayanix.dialoo.tracking.RouteMath;
 import com.narayanix.dialoo.tracking.TrackingProperties;
 import java.util.ArrayList;
@@ -22,7 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController @RequestMapping("/api/v1")
 public class NearbyController {
   private final JdbcTemplate db; private final TrackingProperties cfg;
-  public NearbyController(JdbcTemplate db, TrackingProperties cfg) { this.db = db; this.cfg = cfg; }
+  private final ProfileMediaService profiles;
+  public NearbyController(JdbcTemplate db, TrackingProperties cfg,ProfileMediaService profiles) {
+    this.db = db; this.cfg = cfg; this.profiles=profiles;
+  }
 
   @GetMapping("/partners/nearby")
   public Map<String, Object> nearby(@RequestParam double lat, @RequestParam double lng, @RequestParam(required = false) Double radiusKm,
@@ -64,6 +69,7 @@ public class NearbyController {
     }
     out.sort(Comparator.comparingDouble(m -> ((Number) m.get("distanceKm")).doubleValue()));
     List<Map<String, Object>> page = out.size() > max ? out.subList(0, max) : out;
+    profiles.addPartnerArtwork(page,"id","photo_url");
     return Map.of("radiusKm", radius, "count", page.size(), "partners", page);
   }
 }

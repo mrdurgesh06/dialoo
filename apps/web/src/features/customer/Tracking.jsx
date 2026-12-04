@@ -1,5 +1,9 @@
+import { ProviderAvatar } from '../../shared/parts.jsx';
+import { AssetGallery, useDraftAssets } from '../../shared/FeatureMedia.jsx';
 import React, { useEffect, useState } from 'react';
-import { customerApi } from '../../shared/api.js';
+import BookingComplaints from '../../shared/BookingComplaints.jsx';
+import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
+import { customerApi, reviewMediaApi } from '../../shared/api.js';
 import { back, go } from '../../shared/router.js';
 import LiveTrack from './LiveTrack.jsx';
 import { Sheet, Spinner, StatusBadge, STATUS, dateTime, money, useT, useToast, usePolling } from '../../shared/ui.jsx';
@@ -7,7 +11,7 @@ import { ArrowLeft, CarFront, Check, CircleCheck, CircleSlash, CircleX, Clock, F
 
 const STEPS = [['REQUESTED', FileText, 'Placed', 'बुक'], ['ACCEPTED', CircleCheck, 'Accepted', 'स्वीकार'], ['ON_THE_WAY', CarFront, 'On the way', 'रास्ते में'], ['IN_PROGRESS', Wrench, 'Working', 'काम चालू'], ['COMPLETED', PartyPopper, 'Done', 'पूरा']];
 
-export default function Tracking({ id }) {
+export default function Tracking({ id, onRebook }) {
   const t = useT(); const toast = useToast();
   const [b, setB] = useState(null); const [err, setErr] = useState(''); const [chat, setChat] = useState(false); const [cancel, setCancel] = useState(false);
   const load = () => customerApi.booking(id).then(setB).catch((e) => setErr(e.message));
@@ -55,7 +59,7 @@ export default function Tracking({ id }) {
       )}
 
       <section className="card">
-        <div className="row between"><h3>{b.business_name}</h3><StatusBadge status={b.status} /></div>
+        <div className="row between"><h3><ProviderAvatar p={b} size={32} /> {b.business_name}</h3><StatusBadge status={b.status} /></div>
         <p className="muted">{b.provider_name} · <Star size={13} fill="currentColor" aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {Number(b.average_rating).toFixed(1)} · ID {b.provider_public_id}</p>
         <div className="row gap wrap">
           {b.provider_phone && <a className="btn outline sm" href={`tel:${b.provider_phone}`}><Phone size={16} aria-hidden="true" />{t('Call', 'कॉल')}</a>}
@@ -76,13 +80,15 @@ export default function Tracking({ id }) {
         </div>
       </section>
 
+      <BookingComplaints bookingId={b.id} />
+      <BookingPhotoGallery key={b.id} bookingId={b.id} />
       <section className="card"><h3>{t('Timeline', 'टाइमलाइन')}</h3>
         <ul className="timeline">{(b.timeline || []).slice().reverse().map((e, i) => <li key={i}><b>{STATUS[e.to_status]?.label || e.to_status}</b><span>{dateTime(e.created_at)}{e.actor_role ? ` · ${e.actor_role.toLowerCase()}` : ''}</span>{e.reason && <em>{e.reason}</em>}</li>)}</ul></section>
 
       {active && <button className="btn danger-outline block" onClick={() => setCancel(true)}>{t('Cancel booking', 'बुकिंग रद्द करें')}</button>}
+      {b.status === 'COMPLETED' && b.provider_id && <button className="btn primary block" onClick={() => onRebook(b)}>{t('Book again', 'फिर बुक करें')}</button>}
       {failed && <button className="btn primary block" onClick={() => go(`/browse`)}>{t('Find another Dialoo Partner', 'दूसरा Dialoo पार्टनर खोजें')}</button>}
-      {b.status === 'COMPLETED' && !b.reviewed && <ReviewForm bookingId={b.id} onDone={load} />}
-      {b.status === 'COMPLETED' && b.reviewed ? <p className="ok center"><Star size={15} aria-hidden="true" fill="currentColor" style={{ verticalAlign: '-2px' }} /> {t('Thanks for your review!', 'रिव्यू के लिए धन्यवाद!')}</p> : null}
+      {b.status === 'COMPLETED' && <ReviewForm key={b.id} bookingId={b.id} onDone={load} />}
 
       <CancelSheet open={cancel} onClose={() => setCancel(false)} onConfirm={async (reason) => { try { await customerApi.setStatus(b.id, { status: 'CANCELLED', reason }); setCancel(false); toast(t('Booking cancelled', 'बुकिंग रद्द हुई'), 'ok'); load(); } catch (e) { setCancel(false); load(); toast(e.message, 'err'); } }} />
       <ChatSheet open={chat} onClose={() => setChat(false)} bookingId={b.id} readOnly={failed} />
@@ -111,19 +117,54 @@ export function ChatSheet({ open, onClose, bookingId, readOnly }) {
   return (
     <Sheet open={open} onClose={onClose} title={t('Chat', 'चैट')}>
       <div className="chat">{msgs.length === 0 && <p className="muted center">{t('Say hello', 'नमस्ते कहें')}</p>}
-        {msgs.map((m) => <div key={m.id} className={`bubble ${m.mine ? 'mine' : ''}`}>{!m.mine && <small>{m.sender_name}</small>}{m.body}</div>)}</div>
+        {msgs.map((m) => <div key={m.id} className={`bubble ${m.mine ? 'mine' : ''}`}>{!m.mine && <small>{m.partner_sender && <ProviderAvatar p={{ ...m, business_name: m.sender_name }} size={28} />} {m.sender_name}</small>}{m.body}</div>)}</div>
       {!readOnly && <div className="chat-input"><input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={t('Type a message', 'संदेश लिखें')} maxLength={1000} /><button className="btn primary" onClick={send} aria-label={t('Send', 'भेजें')}><SendHorizontal size={18} aria-hidden="true" /></button></div>}
     </Sheet>
   );
 }
 
 function ReviewForm({ bookingId, onDone }) {
-  const t = useT(); const toast = useToast(); const [rating, setRating] = useState(5); const [comment, setComment] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async () => { setBusy(true); try { await customerApi.review({ bookingId, rating, comment: comment.trim() || null }); toast(t('Review submitted', 'रिव्यू सबमिट हुआ'), 'ok'); onDone(); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
-  return (
-    <section className="card review-form"><h3>{t('How was the service?', 'सर्विस कैसी रही?')}</h3>
-      <div className="star-pick">{[1, 2, 3, 4, 5].map((n) => <button key={n} className={n <= rating ? 'on' : ''} aria-label={`${n} star`} aria-pressed={n <= rating} onClick={() => setRating(n)}><Star size={30} aria-hidden="true" /></button>)}</div>
-      <textarea rows="3" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('Tell others about your experience', 'अपना अनुभव बताएँ')} maxLength={1000} />
-      <button className="btn primary block" disabled={busy} onClick={submit}>{t('Submit review', 'रिव्यू सबमिट करें')}</button></section>
-  );
+  const t = useT();
+  const toast = useToast();
+  const media = useDraftAssets('REVIEW');
+  const [existing, setExisting] = useState(null);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [replace, setReplace] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = () => reviewMediaApi.mine(bookingId).then((row) => {
+    setExisting(row); setRating(row.rating ?? 5); setComment(row.comment || ''); setReplace(false);
+  });
+  useEffect(() => { load().catch((error) => toast(error.message, 'err')); }, [bookingId]);
+  if (!existing) return null;
+  const editable = !existing.id || existing.editable;
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await media.save(async (drafts) => {
+        if (existing.id) await reviewMediaApi.edit(existing.id, { rating, comment, drafts, replaceMedia: replace });
+        else await customerApi.review({ bookingId, rating, comment, drafts });
+        toast(t('Review saved', 'रिव्यू सेव हुआ'), 'ok');
+        await load();
+        onDone();
+      });
+    } catch (error) { toast(error.message, 'err'); }
+    finally { setBusy(false); }
+  };
+  return <section className="card review-form">
+    <h3>{existing.id ? t('Your review', 'आपका रिव्यू') : t('How was the service?', 'सर्विस कैसी रही?')}</h3>
+    <div className="star-pick">{[1, 2, 3, 4, 5].map((n) => <button key={n} disabled={!editable || busy}
+      className={n <= rating ? 'on' : ''} aria-label={`${n} star`} aria-pressed={n <= rating} onClick={() => setRating(n)}><Star size={30} aria-hidden="true" /></button>)}</div>
+    <textarea rows="3" disabled={!editable || busy} value={comment} onChange={(e) => setComment(e.target.value)}
+      placeholder={t('Tell others about your experience', 'अपना अनुभव बताएँ')} maxLength={1000} />
+    <AssetGallery assets={existing.media} />
+    {editable && <>
+      {existing.media?.length > 0 && <label><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+        {t('Replace existing photos', 'पुरानी फ़ोटो बदलें')}
+      </label>}
+      {media.picker}
+      <button className="btn primary block" disabled={busy} onClick={submit}>{t('Save review', 'रिव्यू सेव करें')}</button>
+    </>}
+  </section>;
 }

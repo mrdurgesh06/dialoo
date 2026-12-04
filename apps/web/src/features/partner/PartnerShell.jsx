@@ -1,9 +1,13 @@
+import MobileChange from '../../shared/MobileChange.jsx';
+import { WeeklySchedule } from '../../shared/WeeklySchedule.jsx';
+import PartnerPortfolio, { PartnerReviews } from './PartnerPortfolio.jsx';
 import React, { useEffect, useState } from 'react';
+import ProfileAppearance from '../../shared/ProfileAppearance.jsx';
 import { ChevronRight, ChevronsLeft, ChevronsRight, FileText, HardHat, Languages, LogOut, Repeat, ShieldCheck, UserRound, Handshake, BadgeCheck } from 'lucide-react';
 import { providerApi } from '../../shared/api.js';
 import { go, useRoute } from '../../shared/router.js';
 import { OfflineBanner, Sheet, useToast } from '../../shared/ui.jsx';
-import { Bell, NotificationList } from '../../shared/parts.jsx';
+import { Bell, NotificationList, ProviderAvatar } from '../../shared/parts.jsx';
 import ProviderDashboard, { BecomeProvider } from '../provider/ProviderDashboard.jsx';
 import { getPosition } from '../../shared/native.js';
 import { geoApi } from '../../shared/api.js';
@@ -79,10 +83,85 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
 
 function PartnerAccount({ user, lang, setLang, onLogout, onSwitchToCustomer }) {
   const t = (en, hi) => (lang === 'hi' && hi ? hi : en);
+  const [profile, setProfile] = useState(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [business, setBusiness] = useState(null);
+  const [savingBusiness, setSavingBusiness] = useState(false);
+  const toast = useToast();
+  useEffect(() => {
+    let active = true;
+    providerApi.me().then((value) => { if (active) setProfile(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [user?.id]);
+  const chooseAvatar = async (avatarIndex) => {
+    if (savingAvatar) return;
+    setSavingAvatar(true);
+    try {
+      setProfile(await providerApi.update({ avatarIndex }));
+      toast(t('Profile avatar saved', 'प्रोफ़ाइल अवतार सेव हो गया'), 'ok');
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+  const saveBusiness = async (event) => {
+    event.preventDefault();
+    if (savingBusiness) return;
+    setSavingBusiness(true);
+    try {
+      setProfile(await providerApi.update({
+        ...business, yearsExperience: Number(business.yearsExperience), serviceRadiusKm: Number(business.serviceRadiusKm),
+      }));
+      setBusiness(null);
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setSavingBusiness(false);
+    }
+  };
+
   const row = (Icon, label, onClick) => <button onClick={onClick}><Icon size={20} aria-hidden="true" />{label}<i><ChevronRight size={18} aria-hidden="true" /></i></button>;
   return (
     <div>
-      <section className="card profile-head"><div className="avatar xl">{(user?.full_name || 'P')[0].toUpperCase()}</div><div><h2>{user?.full_name}</h2><p className="muted">{user?.phone}{user?.email ? ` · ${user.email}` : ''}</p><span className="role-tag"><Handshake size={13} aria-hidden="true" />{t('Dialoo Partner login', 'Dialoo पार्टनर लॉगिन')}</span></div></section>
+      <section className="card profile-head"><ProfileAppearance key={user?.id} lang={lang} partner fallback={<ProviderAvatar p={profile ?? { business_name: user?.full_name }} className="xl" />} /><div><h2>{user?.full_name}</h2><p className="muted">{user?.phone}{user?.email ? ` · ${user.email}` : ''}</p><span className="role-tag"><Handshake size={13} aria-hidden="true" />{t('Dialoo Partner login', 'Dialoo पार्टनर लॉगिन')}</span></div></section>
+      {profile && (
+        <section className="card">
+          <h3>{t('Profile avatar', 'प्रोफ़ाइल अवतार')}</h3>
+          <div className="row wrap gap">
+            {Array.from({ length: 8 }, (_, index) => (
+              <button type="button" key={index} className="btn outline sm"
+                aria-pressed={(profile.avatar_index ?? 0) === index}
+                aria-label={index ? `${t('Avatar', 'अवतार')} ${index}` : t('Default avatar', 'डिफ़ॉल्ट अवतार')}
+                onClick={() => chooseAvatar(index)} disabled={savingAvatar}>
+                <ProviderAvatar p={{ ...profile, avatar_index: index }} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {profile && <button className="btn outline" onClick={() => setBusiness({
+        businessName: profile.business_name, description: profile.description || '', address: profile.address || '',
+        yearsExperience: profile.years_experience, serviceRadiusKm: profile.service_radius_km,
+        businessHours: profile.business_hours || '',
+      })}>{t('Edit business details', 'व्यवसाय का विवरण बदलें')}</button>}
+      <Sheet open={!!business} onClose={() => { if (!savingBusiness) setBusiness(null); }} title={t('Business details', 'व्यवसाय विवरण')}>
+        {business && <form className="field" onSubmit={saveBusiness}>
+          {[
+            ['businessName', t('Business name', 'व्यवसाय का नाम'), { required: true, minLength: 2, maxLength: 160 }],
+            ['description', t('Description', 'विवरण'), { maxLength: 1000 }],
+            ['address', t('Address', 'पता'), { maxLength: 500 }],
+            ['yearsExperience', t('Years of experience', 'अनुभव के वर्ष'), { required: true, type: 'number', min: 0, max: 80 }],
+            ['serviceRadiusKm', t('Service radius (km)', 'सेवा का दायरा (किमी)'), { required: true, type: 'number', min: 0.5, max: 100, step: 0.01 }],
+            ['businessHours', t('Business hours', 'काम का समय'), { maxLength: 300 }],
+          ].map(([key, label, options]) => <label key={key}>{label}
+            <input {...options} value={business[key] ?? ''} onChange={(e) => setBusiness({ ...business, [key]: e.target.value })} />
+          </label>)}
+          <button className="btn primary" disabled={savingBusiness}>{t('Save', 'सेव करें')}</button>
+        </form>}
+      </Sheet>
+      {profile && <><WeeklySchedule /><PartnerPortfolio /><PartnerReviews /></>}
+      <MobileChange onChanged={onLogout} />
       <div className="menu">
         {row(HardHat, t('Partner dashboard', 'पार्टनर डैशबोर्ड'), () => go('/pro'))}
         {row(Languages, lang === 'en' ? 'हिन्दी में बदलें' : 'Switch to English', () => setLang(lang === 'en' ? 'hi' : 'en'))}

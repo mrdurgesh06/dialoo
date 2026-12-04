@@ -10,8 +10,8 @@ const useLoad = (fn, deps = []) => { const [d, setD] = useState(null); const toa
 /* ------------------------------------------------ Catalog ------------------------------------------------ */
 export function CatalogPage() {
   const toast = useToast(); const [cats, loadC] = useLoad(adminApi.categories); const [svcs, loadS] = useLoad(adminApi.services); const [edit, setEdit] = useState(null); const [editS, setEditS] = useState(null);
-  const saveCat = async () => { try { await adminApi.saveCategory(edit.id, { name: edit.name, icon: edit.icon, description: edit.description, displayOrder: Number(edit.display_order ?? 100), featured: !!edit.is_featured, active: edit.active !== false && edit.active !== 0, etaMinutes: Number(edit.eta_minutes || 45), baseVisitFee: Number(edit.base_visit_fee ?? 49) }); toast('Category saved', 'ok'); setEdit(null); loadC(); } catch (e) { toast(e.message, 'err'); } };
-  const saveSvc = async () => { try { await adminApi.saveService(editS.id, { categoryId: Number(editS.category_id), name: editS.name, basePrice: Number(editS.base_price || 0), durationMinutes: Number(editS.duration_minutes || 60), active: editS.is_active !== false && editS.is_active !== 0 }); toast('Service saved', 'ok'); setEditS(null); loadS(); } catch (e) { toast(e.message, 'err'); } };
+  const saveCat = async () => { try { await adminApi.saveCategory(edit.id, { name: edit.name, icon: edit.icon, description: edit.description, displayOrder: Number(edit.display_order ?? 100), featured: !!edit.is_featured, active: edit.active !== false && edit.active !== 0, etaMinutes: Number(edit.eta_minutes || 45), baseVisitFee: Number(edit.base_visit_fee ?? 49), beforePhotoRequired: !!edit.before_photo_required, afterPhotoRequired: !!edit.after_photo_required }); toast('Category saved', 'ok'); setEdit(null); loadC(); } catch (e) { toast(e.message, 'err'); } };
+  const saveSvc = async () => { try { await adminApi.saveService(editS.id, { categoryId: Number(editS.category_id), name: editS.name, basePrice: Number(editS.base_price || 0), durationMinutes: Number(editS.duration_minutes || 60), active: editS.is_active !== false && editS.is_active !== 0, beforePhotoPolicy: editS.before_photo_policy || 'INHERIT', afterPhotoPolicy: editS.after_photo_policy || 'INHERIT' }); toast('Service saved', 'ok'); setEditS(null); loadS(); } catch (e) { toast(e.message, 'err'); } };
   if (!cats || !svcs) return <Spinner />;
   return (
     <div className="adm-stack">
@@ -28,32 +28,116 @@ export function CatalogPage() {
         <div className="adm-two"><label>Display order<input type="number" value={edit.display_order} onChange={(e) => setEdit({ ...edit, display_order: e.target.value })} /></label><label>ETA (minutes)<input type="number" value={edit.eta_minutes} onChange={(e) => setEdit({ ...edit, eta_minutes: e.target.value })} /></label></div>
         <label>Base visit fee (₹)<input type="number" value={edit.base_visit_fee} onChange={(e) => setEdit({ ...edit, base_visit_fee: e.target.value })} /></label>
         <label className="chk"><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Visible to customers</label><label className="chk"><input type="checkbox" checked={!!edit.is_featured} onChange={(e) => setEdit({ ...edit, is_featured: e.target.checked })} /> Featured</label>
+        <label className="chk"><input type="checkbox" checked={!!edit.before_photo_required} onChange={(e) => setEdit({ ...edit, before_photo_required: e.target.checked })} />Require photo before starting work</label>
+        <label className="chk"><input type="checkbox" checked={!!edit.after_photo_required} onChange={(e) => setEdit({ ...edit, after_photo_required: e.target.checked })} />Require photo before completing work</label>
         <button className="adm-btn" disabled={edit.name.trim().length < 2} onClick={saveCat}>Save</button></div>}</Sheet>
       <Sheet open={!!editS} onClose={() => setEditS(null)} title={editS?.id ? 'Edit service' : 'New service'}>{editS && <div className="adm-form">
         <label>Name<input value={editS.name} onChange={(e) => setEditS({ ...editS, name: e.target.value })} /></label>
         <label>Category<select value={editS.category_id} disabled={!!editS.id} onChange={(e) => setEditS({ ...editS, category_id: e.target.value })}>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
         <div className="adm-two"><label>Base price (₹)<input type="number" value={editS.base_price} onChange={(e) => setEditS({ ...editS, base_price: e.target.value })} /></label><label>Duration (min)<input type="number" value={editS.duration_minutes} onChange={(e) => setEditS({ ...editS, duration_minutes: e.target.value })} /></label></div>
+        <div className="adm-two">
+          {['before', 'after'].map((stage) => {
+            const key = `${stage}_photo_policy`;
+            return <label key={stage}>{stage === 'before' ? 'Before-work photo' : 'After-work photo'}<select
+              value={editS[key] || 'INHERIT'} onChange={(e) => setEditS({ ...editS, [key]: e.target.value })}>
+              <option value="INHERIT">Use category rule</option>
+              <option value="OPTIONAL">Optional</option>
+              <option value="REQUIRED">Required</option>
+            </select></label>;
+          })}
+        </div>
         <label className="chk"><input type="checkbox" checked={!!editS.is_active} onChange={(e) => setEditS({ ...editS, is_active: e.target.checked })} /> Active</label><button className="adm-btn" disabled={editS.name.trim().length < 2} onClick={saveSvc}>Save</button></div>}</Sheet>
     </div>
   );
 }
 
 /* ------------------------------------------------ Offers & banners ------------------------------------------------ */
-export function OffersPage() {
-  const toast = useToast(); const [coupons, loadC] = useLoad(adminApi.coupons); const [banners, loadB] = useLoad(adminApi.banners); const [cf, setCf] = useState(null); const [bf, setBf] = useState(null);
+export function OffersPage({ can }) {
+  const canManageCoupons = can('COUPON_MANAGE');
+  const canManageBanners = can('CATALOG_MANAGE');
+  const toast = useToast();
+  const [coupons, loadC] = useLoad(() => canManageCoupons ? adminApi.coupons() : Promise.resolve([]), [canManageCoupons]);
+  const [banners, loadB] = useLoad(() => canManageBanners ? adminApi.banners() : Promise.resolve([]), [canManageBanners]); const [cf, setCf] = useState(null); const [bf, setBf] = useState(null);
   const saveC = async () => { try { await adminApi.addCoupon({ code: cf.code, description: cf.description, discountType: cf.discountType, discountValue: Number(cf.discountValue), maxDiscount: cf.maxDiscount ? Number(cf.maxDiscount) : null, minOrder: Number(cf.minOrder || 0), firstBookingOnly: !!cf.first, usageLimit: cf.usageLimit ? Number(cf.usageLimit) : null, perUserLimit: Number(cf.perUserLimit || 1), validDays: Number(cf.validDays || 90) }); toast('Coupon created', 'ok'); setCf(null); loadC(); } catch (e) { toast(e.message, 'err'); } };
-  const saveB = async () => { try { await adminApi.saveBanner(bf.id, { title: bf.title, subtitle: bf.subtitle, emoji: bf.emoji, gradient: bf.gradient, ctaLabel: bf.cta_label, targetCategorySlug: bf.target_category_slug || null, couponCode: bf.coupon_code || null, displayOrder: Number(bf.display_order || 100), active: bf.is_active !== false && bf.is_active !== 0 }); toast('Banner saved', 'ok'); setBf(null); loadB(); } catch (e) { toast(e.message, 'err'); } };
+  const [savingBanner, setSavingBanner] = useState(false);
+  const [editingImage, setEditingImage] = useState(false);
+  const updatePresentation = (key, value) => setBf((banner) => ({
+    ...banner,
+    presentation: { platform: 'BOTH', mode: 'OVERLAY', action: 'LEGACY', ...banner.presentation, [key]: value },
+  }));
+  const changeArtwork = async (variant, file) => {
+    if (!bf.id || editingImage || savingBanner) return;
+    setEditingImage(true);
+    try {
+      if (file) await adminApi.uploadBannerImage(bf.id, variant, file);
+      else await adminApi.removeBannerImage(bf.id, variant);
+      const refreshed = (await adminApi.banners()).find((banner) => banner.id === bf.id);
+      if (refreshed) {
+        setBf((banner) => ({ ...banner,
+          mobile_image_url: refreshed.mobile_image_url,
+          desktop_image_url: refreshed.desktop_image_url,
+        }));
+      }
+      loadB();
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setEditingImage(false);
+    }
+  };
+  const invalidSchedule = bf?.starts_at && bf?.ends_at && bf.ends_at <= bf.starts_at;
+  const saveB = async () => {
+    if (savingBanner || editingImage || invalidSchedule) return;
+    setSavingBanner(true);
+    try {
+      const saved = await adminApi.saveBanner(bf.id, {
+        title: bf.title,
+        subtitle: bf.subtitle,
+        emoji: bf.emoji,
+        gradient: bf.gradient,
+        ctaLabel: bf.cta_label,
+        targetCategorySlug: bf.target_category_slug || null,
+        couponCode: bf.coupon_code || null,
+        displayOrder: Number(bf.display_order ?? 100),
+        active: bf.is_active !== false && bf.is_active !== 0,
+        startsAt: bf.starts_at || null,
+        endsAt: bf.ends_at || null,
+        updateSchedule: true,
+        presentation: bf.presentation ? {
+          ...bf.presentation,
+          target: ['CATEGORY', 'SERVICE', 'COUPON', 'EXTERNAL'].includes(bf.presentation.action)
+            ? bf.presentation.target?.trim() || null : null,
+        } : null,
+      });
+      toast('Banner saved', 'ok');
+      if (!bf.id) setBf({ ...bf, id: saved.id });
+      else setBf(null);
+      loadB();
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setSavingBanner(false);
+    }
+  };
   if (!coupons || !banners) return <Spinner />;
   return (
     <div className="adm-stack">
-      <Card title="Coupons" action={<button className="adm-btn sm" onClick={() => setCf({ code: '', description: '', discountType: 'FLAT', discountValue: 50, minOrder: 0, perUserLimit: 1, validDays: 90 })}>+ New coupon</button>} className="flush">
+      {canManageCoupons && <Card title="Coupons" action={<button className="adm-btn sm" onClick={() => setCf({ code: '', description: '', discountType: 'FLAT', discountValue: 50, minOrder: 0, perUserLimit: 1, validDays: 90 })}>+ New coupon</button>} className="flush">
         <div className="table-wrap"><table className="adm-table"><thead><tr><th>Code</th><th>Offer</th><th>Min order</th><th>Used</th><th>Valid till</th><th>Status</th></tr></thead><tbody>
           {coupons.map((c) => <tr key={c.id}><td><b>{c.code}</b><small>{c.description}</small></td><td>{c.discount_type === 'PERCENT' ? `${Number(c.discount_value)}%${c.max_discount ? ` up to ${money(c.max_discount)}` : ''}` : money(c.discount_value)}{c.first_booking_only ? <small>first booking only</small> : null}</td><td>{money(c.min_order)}</td><td>{c.used_count}{c.usage_limit ? `/${c.usage_limit}` : ''}</td><td>{c.valid_until ? dateTime(c.valid_until) : '—'}</td>
-            <td><label className="switch-sm"><input type="checkbox" checked={!!c.is_active} onChange={async (e) => { try { await adminApi.couponActive(c.id, e.target.checked); loadC(); } catch (x) { toast(x.message, 'err'); } }} /><span /></label></td></tr>)}</tbody></table></div></Card>
-      <Card title="Home banners" action={<button className="adm-btn sm" onClick={() => setBf({ title: '', subtitle: '', emoji: '🎉', gradient: '#164ecb,#1f68ed', cta_label: 'Book now', display_order: 100, is_active: true })}><Plus size={15} aria-hidden="true" /> New banner</button>}>
+            <td><label className="switch-sm"><input type="checkbox" checked={!!c.is_active} onChange={async (e) => { try { await adminApi.couponActive(c.id, e.target.checked); loadC(); } catch (x) { toast(x.message, 'err'); } }} /><span /></label></td></tr>)}</tbody></table></div></Card>}
+      {canManageBanners && <Card title="Home banners" action={<button className="adm-btn sm" onClick={() => setBf({ title: '', subtitle: '', emoji: '🎉', gradient: '#164ecb,#1f68ed', cta_label: 'Book now', display_order: 100, is_active: true })}><Plus size={15} aria-hidden="true" /> New banner</button>}>
         <div className="banner-list">{banners.map((b) => { const [c1, c2] = (b.gradient || '').split(','); return (
           <div key={b.id} className="banner-prev" style={{ background: `linear-gradient(120deg, ${c1}, ${c2 || c1})`, opacity: b.is_active ? 1 : 0.45 }}><div><b>{b.title}</b><small>{b.subtitle}</small></div><span><Megaphone size={22} aria-hidden="true" /></span>
-            <div className="bp-actions"><button onClick={() => setBf({ ...b })}>Edit</button><button onClick={async () => { if (window.confirm('Delete this banner?')) { await adminApi.deleteBanner(b.id); loadB(); } }}>Delete</button></div></div>); })}</div></Card>
+            <div className="bp-actions"><button onClick={() => setBf({
+              ...b,
+              starts_at: b.starts_at?.replace(' ', 'T').replace(/Z$/, '') || '',
+              ends_at: b.ends_at?.replace(' ', 'T').replace(/Z$/, '') || '',
+            })}>Edit</button><button onClick={async () => {
+              if (!window.confirm('Delete this banner?')) return;
+              try { await adminApi.deleteBanner(b.id); loadB(); }
+              catch (error) { toast(error.message, 'err'); }
+            }}>Delete</button></div></div>); })}</div></Card>}
       <Sheet open={!!cf} onClose={() => setCf(null)} title="New coupon">{cf && <div className="adm-form">
         <label>Code (letters/numbers)<input value={cf.code} onChange={(e) => setCf({ ...cf, code: e.target.value.toUpperCase() })} maxLength={30} /></label><label>Description<input value={cf.description} onChange={(e) => setCf({ ...cf, description: e.target.value })} /></label>
         <div className="adm-two"><label>Type<select value={cf.discountType} onChange={(e) => setCf({ ...cf, discountType: e.target.value })}><option value="FLAT">Flat ₹</option><option value="PERCENT">Percent %</option></select></label><label>Value<input type="number" value={cf.discountValue} onChange={(e) => setCf({ ...cf, discountValue: e.target.value })} /></label></div>
@@ -61,13 +145,54 @@ export function OffersPage() {
         <div className="adm-two"><label>Total usage limit<input type="number" value={cf.usageLimit || ''} onChange={(e) => setCf({ ...cf, usageLimit: e.target.value })} /></label><label>Per-user limit<input type="number" value={cf.perUserLimit} onChange={(e) => setCf({ ...cf, perUserLimit: e.target.value })} /></label></div>
         <label>Valid for (days)<input type="number" value={cf.validDays} onChange={(e) => setCf({ ...cf, validDays: e.target.value })} /></label><label className="chk"><input type="checkbox" checked={!!cf.first} onChange={(e) => setCf({ ...cf, first: e.target.checked })} /> First booking only</label>
         <button className="adm-btn" disabled={cf.code.length < 3 || !cf.discountValue} onClick={saveC}>Create coupon</button></div>}</Sheet>
-      <Sheet open={!!bf} onClose={() => setBf(null)} title={bf?.id ? 'Edit banner' : 'New banner'}>{bf && <div className="adm-form">
+      <Sheet open={!!bf} onClose={() => { if (!editingImage && !savingBanner) setBf(null); }} title={bf?.id ? 'Edit banner' : 'New banner'}>{bf && <div className="adm-form">
         <label>Title<input value={bf.title} onChange={(e) => setBf({ ...bf, title: e.target.value })} /></label><label>Subtitle<input value={bf.subtitle || ''} onChange={(e) => setBf({ ...bf, subtitle: e.target.value })} /></label>
         <div className="adm-two"><label>Icon (stored value)<input value={bf.emoji || ''} onChange={(e) => setBf({ ...bf, emoji: e.target.value })} /></label><label>Button text<input value={bf.cta_label || ''} onChange={(e) => setBf({ ...bf, cta_label: e.target.value })} /></label></div>
         <label>Gradient colours (two hex, comma separated)<input value={bf.gradient || ''} onChange={(e) => setBf({ ...bf, gradient: e.target.value })} /></label>
         <div className="adm-two"><label>Opens category (slug)<input value={bf.target_category_slug || ''} onChange={(e) => setBf({ ...bf, target_category_slug: e.target.value })} placeholder="electrician" /></label><label>Coupon to copy<input value={bf.coupon_code || ''} onChange={(e) => setBf({ ...bf, coupon_code: e.target.value.toUpperCase() })} /></label></div>
         <div className="adm-two"><label>Order<input type="number" value={bf.display_order} onChange={(e) => setBf({ ...bf, display_order: e.target.value })} /></label><label className="chk"><input type="checkbox" checked={!!bf.is_active} onChange={(e) => setBf({ ...bf, is_active: e.target.checked })} /> Active</label></div>
-        <button className="adm-btn" disabled={bf.title.trim().length < 2} onClick={saveB}>Save banner</button></div>}</Sheet>
+        <div className="adm-two">
+          <label>Start (UTC)<input type="datetime-local" step="1" value={bf.starts_at || ''} onChange={(e) => setBf({ ...bf, starts_at: e.target.value })} /></label>
+          <label>End (UTC)<input type="datetime-local" step="1" value={bf.ends_at || ''} onChange={(e) => setBf({ ...bf, ends_at: e.target.value })} /></label>
+        </div>
+        <div className="adm-two">
+          <label>Hindi title<input maxLength={120} value={bf.presentation?.titleHi || ''} onChange={(e) => updatePresentation('titleHi', e.target.value)} /></label>
+          <label>Hindi subtitle<input maxLength={200} value={bf.presentation?.subtitleHi || ''} onChange={(e) => updatePresentation('subtitleHi', e.target.value)} /></label>
+          <label>Hindi button label<input maxLength={40} value={bf.presentation?.ctaHi || ''} onChange={(e) => updatePresentation('ctaHi', e.target.value)} /></label>
+          <label>Platform<select value={bf.presentation?.platform || 'BOTH'} onChange={(e) => updatePresentation('platform', e.target.value)}>
+            <option value="BOTH">Web and app</option><option value="WEB">Web</option><option value="APP">App</option>
+          </select></label>
+          <label>Presentation<select value={bf.presentation?.mode || 'OVERLAY'} onChange={(e) => updatePresentation('mode', e.target.value)}>
+            <option value="OVERLAY">Text overlay</option><option value="IMAGE_ONLY">Image only</option>
+          </select></label>
+          <label>Action<select value={bf.presentation?.action || 'LEGACY'} onChange={(e) => updatePresentation('action', e.target.value)}>
+            {Object.entries({ LEGACY: 'Use category/coupon fields above', NONE: 'No action', SERVICE: 'Search for a service', CATEGORY: 'Open category', OFFER: 'Show offers', COUPON: 'Copy coupon', EXTERNAL: 'Open HTTPS page' }).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select></label>
+          {['CATEGORY', 'SERVICE', 'COUPON', 'EXTERNAL'].includes(bf.presentation?.action) &&
+            <label>Action target<input maxLength={500} value={bf.presentation?.target || ''} onChange={(e) => updatePresentation('target', e.target.value)} /></label>}
+          {Object.entries({ background: 'Background color', textColor: 'Text color', buttonColor: 'Button color' }).map(([key, label]) =>
+            <label key={key}>{label}<input value={bf.presentation?.[key] || ''} maxLength={7} placeholder="#164ecb"
+              onChange={(e) => updatePresentation(key, e.target.value || null)} /></label>)}
+        </div>
+        {bf.id ? <div className="adm-two">
+          {['mobile', 'desktop'].map((variant) => (
+            <div key={variant}>
+              <label>{variant === 'mobile' ? 'Mobile artwork' : 'Desktop artwork'}
+                <input type="file" accept="image/jpeg,image/png" disabled={editingImage || savingBanner} onChange={(e) => {
+                  const file = e.target.files[0];
+                  e.target.value = '';
+                  if (file) changeArtwork(variant, file);
+                }} />
+              </label>
+              {bf[`${variant}_image_url`] && <>
+                <img src={bf[`${variant}_image_url`]} alt={`${variant} artwork preview`} style={{ width: '100%', maxHeight: 160, objectFit: 'contain' }} />
+                <button className="adm-btn sm" disabled={editingImage || savingBanner} onClick={() => changeArtwork(variant, null)}>Remove image</button>
+              </>}
+            </div>
+          ))}
+        </div> : <p>Save the banner to upload artwork.</p>}
+        {invalidSchedule && <p role="alert">End time must be after the start time.</p>}
+        <button className="adm-btn" disabled={savingBanner || editingImage || invalidSchedule || bf.title.trim().length < 2} onClick={saveB}>Save banner</button></div>}</Sheet>
     </div>
   );
 }
@@ -120,7 +245,11 @@ export function SecurityPage({ can }) {
 export function SettingsPage({ can }) {
   const toast = useToast(); const [s, load] = useLoad(adminApi.settings); const [plans, loadP] = useLoad(adminApi.plans); const [vals, setVals] = useState({});
   const flag = async (k, v) => { try { await adminApi.setFlag(k, v); toast(`${k} ${v ? 'enabled' : 'disabled'}`, 'ok'); load(); } catch (e) { toast(e.message, 'err'); } };
-  const save = async (k) => { try { await adminApi.setSetting(k, vals[k]); toast('Saved', 'ok'); setVals((x) => { const n = { ...x }; delete n[k]; return n; }); load(); } catch (e) { toast(e.message, 'err'); } };
+  const save = async (k) => {
+    if (k === 'CLOSED_COMPLAINT_EVIDENCE_DAYS' && !window.confirm(
+      'Apply this expiry policy to closed disputes? Closed evidence already older than the new limit may be cleaned up. Evidence on hold is protected.',
+    )) return;
+    try { await adminApi.setSetting(k, vals[k]); toast('Saved', 'ok'); setVals((x) => { const n = { ...x }; delete n[k]; return n; }); load(); } catch (e) { toast(e.message, 'err'); } };
   const savePlan = async (p) => { try { await adminApi.savePlan(p.id, { price: Number(p.price), features: p.features, active: !!p.active }); toast('Plan saved', 'ok'); loadP(); } catch (e) { toast(e.message, 'err'); } };
   const [edits, setEdits] = useState({});
   if (!s || !plans) return <Spinner />;

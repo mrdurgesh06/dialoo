@@ -1,5 +1,7 @@
 package com.narayanix.dialoo.tracking;
 
+import com.narayanix.dialoo.media.ProfileMediaService;
+
 import com.narayanix.dialoo.service.NotificationService;
 import com.narayanix.dialoo.service.Sql;
 import com.narayanix.dialoo.service.TrackingService;
@@ -55,8 +57,11 @@ public class TrackingSessionService {
   private final Map<Long, Long> presenceAt = new ConcurrentHashMap<>();
   private final ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(200));
 
+  private final ProfileMediaService profiles;
+
   public TrackingSessionService(JdbcTemplate db, Sql sql, LiveLocationStore store, TrackingProperties cfg, TrackingService routes,
-                                NotificationService notify, SimpMessagingTemplate ws) {
+                                NotificationService notify, SimpMessagingTemplate ws,ProfileMediaService profiles) {
+    this.profiles=profiles;
     this.db = db; this.sql = sql; this.store = store; this.cfg = cfg; this.routes = routes; this.notify = notify; this.ws = ws;
   }
 
@@ -232,7 +237,7 @@ public class TrackingSessionService {
   /** Everything the customer / partner / staff tracking screens need. Customers see the partner's position only while the journey is ACTIVE. */
   public Map<String, Object> snapshot(long bookingId, long userId, boolean staff) {
     List<Map<String, Object>> rows = db.queryForList(
-      "SELECT b.status,b.latitude AS dlat,b.longitude AS dlng,b.service_address,b.eta_minutes,b.customer_id,p.user_id AS puid,p.business_name,p.avatar_emoji,p.average_rating,p.review_count,p.verified " +
+      "SELECT b.status,b.latitude AS dlat,b.longitude AS dlng,b.service_address,b.eta_minutes,b.customer_id,b.provider_id,p.user_id AS puid,p.business_name,p.avatar_emoji,p.average_rating,p.review_count,p.verified " +
       "FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=?", bookingId);
     if (rows.isEmpty()) throw new IllegalArgumentException("Booking not found or access denied");
     Map<String, Object> r = rows.get(0);
@@ -247,6 +252,8 @@ public class TrackingSessionService {
     Map<String, Object> partner = new LinkedHashMap<>();
     partner.put("name", r.get("business_name")); partner.put("avatarEmoji", r.get("avatar_emoji")); partner.put("rating", r.get("average_rating"));
     partner.put("reviewCount", r.get("review_count")); partner.put("verified", Boolean.TRUE.equals(r.get("verified")));
+    partner.put("providerId",r.get("provider_id"));
+    profiles.addPartnerArtwork(List.of(partner),"providerId","photo_url");
     out.put("partner", partner);
     out.put("config", clientConfig());
     Map<String, Object> sess = latestSession(bookingId);

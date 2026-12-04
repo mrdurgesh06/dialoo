@@ -49,7 +49,7 @@ public class BookingService {
   @Transactional
   public Map<String, Object> create(long customerId, CreateRequest r) {
     List<Map<String, Object>> pr = db.queryForList(
-      "SELECT p.id, p.user_id, p.category_id, p.city_id, p.business_name, p.available_now, p.latitude AS plat, p.longitude AS plng, p.service_radius_km, c.eta_minutes FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", r.providerId());
+      "SELECT p.id, p.user_id, p.category_id, p.city_id, p.business_name, p.available_now, p.latitude AS plat, p.longitude AS plng, p.service_radius_km, c.eta_minutes FROM providers p JOIN categories c ON c.id=p.category_id JOIN users pu ON pu.id=p.user_id AND pu.enabled=TRUE WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", r.providerId());
     if (pr.isEmpty()) throw new IllegalArgumentException("Provider not found or not approved");
     Map<String, Object> p = pr.get(0);
     if (((Number) p.get("user_id")).longValue() == customerId) throw new IllegalArgumentException("You cannot book your own service.");
@@ -137,9 +137,16 @@ public class BookingService {
     if (to.equals("CANCELLED")) { if (!isCustomer && !isStaff && !isProvider) throw new IllegalArgumentException("You are not allowed to make this change"); }
     else if (!isProvider) throw new IllegalArgumentException("Only the provider can make this change");
     if (to.equals("CANCELLED") && isProvider && from.equals("REQUESTED")) throw new IllegalArgumentException("Use Reject for a new request.");
+    if (to.equals("COMPLETED") && finalAmount != null &&
+        (finalAmount.signum() < 0 || finalAmount.stripTrailingZeros().scale() > 2 ||
+          finalAmount.compareTo(new BigDecimal("99999999.99")) > 0)) {
+      throw new IllegalArgumentException("Invalid final amount.");
+    }
     if (to.equals("IN_PROGRESS")) {
       if (startCode == null || !startCode.equals(b.get("start_code"))) throw new IllegalArgumentException("Wrong start code. Ask the customer for the 4-digit code shown in their app.");
     }
+    if (to.equals("IN_PROGRESS")) requireEvidence(bookingId, "BEFORE");
+    if (to.equals("COMPLETED")) requireEvidence(bookingId, "AFTER");
     if ((to.equals("CANCELLED") || to.equals("REJECTED")) && blank(reason) && isStaff) throw new IllegalArgumentException("Please give a reason.");
 
     String stamp = switch (to) {
@@ -167,6 +174,29 @@ public class BookingService {
     String[] m = messages(to, code, biz, reason);
     notify.bookingEvent(bookingId, "BOOKING_" + to, m[0], m[1], m[2], m[3]);
     return detailFor(bookingId);
+  }
+
+  private void requireEvidence(long bookingId, String purpose) {
+    String requirement = switch (purpose) {
+      case "BEFORE" -> "CASE s.before_photo_policy WHEN 'REQUIRED' THEN TRUE WHEN 'OPTIONAL' THEN FALSE ELSE c.before_photo_required END";
+      case "AFTER" -> "CASE s.after_photo_policy WHEN 'REQUIRED' THEN TRUE WHEN 'OPTIONAL' THEN FALSE ELSE c.after_photo_required END";
+      default -> throw new IllegalArgumentException("Invalid evidence stage.");
+    };
+    Integer missing = db.queryForObject("""
+        SELECT COUNT(*) FROM bookings b JOIN categories c ON c.id=b.category_id
+        LEFT JOIN services s ON s.id=b.service_id
+        WHERE b.id=? AND (
+        """ + requirement + """
+        ) AND NOT EXISTS (
+          SELECT 1 FROM booking_photos bp
+          WHERE bp.booking_id=b.id AND bp.purpose=? AND bp.state='READY'
+        )
+        """, Integer.class, bookingId, purpose);
+    if (missing != null && missing > 0) {
+      throw new IllegalArgumentException(purpose.equals("BEFORE")
+          ? "Add a before-work photo before starting the job."
+          : "Add an after-work photo before completing the job.");
+    }
   }
 
   private String[] messages(String to, String code, String biz, String reason) {
@@ -219,7 +249,7 @@ public class BookingService {
 
   public Map<String, Object> detailFor(long bookingId) {
     Map<String, Object> b = db.queryForMap(
-      "SELECT b.*, p.business_name, p.public_id AS provider_public_id, p.avatar_emoji, p.average_rating, pu.phone AS provider_phone, pu.full_name AS provider_name, c.name AS category, c.icon AS category_icon, s.name AS service_name, " +
+      "SELECT b.*, p.business_name, p.public_id AS provider_public_id, p.avatar_emoji, p.avatar_index, p.average_rating, pu.phone AS provider_phone, pu.full_name AS provider_name, c.name AS category, c.icon AS category_icon, s.name AS service_name, " +
       "(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
       "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users pu ON pu.id=p.user_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.id=?", bookingId);
     return new java.util.LinkedHashMap<>(b);

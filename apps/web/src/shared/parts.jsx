@@ -6,14 +6,16 @@ import { CategoryIcon, NotificationIcon } from './icons.jsx';
 import { Stars, money, timeAgo, useT, useToast, usePolling } from './ui.jsx';
 
 /** Provider photo when the API supplies one, otherwise a soft-blue initials tile. */
-export function ProviderAvatar({ p, className = '' }) {
-  const [bad, setBad] = useState(false);
-  const src = p.photo_url || p.avatar_url;
+export function ProviderAvatar({ p, className = '', size, fallback }) {
+  const [failedSources, setFailedSources] = useState([]);
+  const index = Number(p.avatar_index);
+  const builtIn = Number.isInteger(index) && index >= 1 && index <= 7 ? `/partner-avatars/${index}.webp` : null;
+  const src = [p.photo_url, p.avatar_url, builtIn].find((url) => url && !failedSources.includes(url));
   const initials = (p.business_name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
-    <div className={`pavatar ${className}`} aria-hidden="true">
-      {src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} /> : (initials || <UserRound size={24} />)}
-    </div>
+    <span className={`pavatar ${className}`} style={size ? { width: size, height: size, display: 'inline-grid', verticalAlign: 'middle' } : undefined} aria-hidden="true">
+      {src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedSources((previous) => [...previous.slice(-3), src])} /> : (fallback ?? (initials || <UserRound size={size ? size * 0.55 : 24} />))}
+    </span>
   );
 }
 
@@ -84,7 +86,7 @@ export function SearchBox({ value, onChange, onSubmit }) {
         <div className="suggest">
           {sg.categories.map((c) => <button key={c.slug} onMouseDown={() => go(`/browse?cat=${c.slug}`)}><CategoryIcon slug={c.slug} name={c.name} size={18} />{c.name}<em>{t('Category', 'श्रेणी')}</em></button>)}
           {sg.services.map((s) => <button key={s.name} onMouseDown={() => go(`/browse?cat=${s.category_slug}&q=${encodeURIComponent(s.name)}`)}><CategoryIcon slug={s.category_slug} name={s.name} size={18} />{s.name}<em>{money(s.base_price)}</em></button>)}
-          {sg.providers.map((p) => <button key={p.id} onMouseDown={() => go(`/provider/${p.id}`)}><UserRound size={18} aria-hidden="true" />{p.business_name}<em>{p.category}</em></button>)}
+          {sg.providers.map((p) => <button key={p.id} onMouseDown={() => go(`/provider/${p.id}`)}><ProviderAvatar p={p} size={26} />{p.business_name}<em>{p.category}</em></button>)}
           {none && <div className="muted pad">{t('No match. Try another word.', 'कुछ नहीं मिला। दूसरा शब्द आज़माएँ।')}</div>}
         </div>
       )}

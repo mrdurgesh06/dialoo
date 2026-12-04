@@ -6,6 +6,8 @@ import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,33 @@ public class JwtService {
     Instant now = Instant.now();
     return Jwts.builder().subject(phone).claim("role", role).claim("actor", actor).issuedAt(Date.from(now))
       .expiration(Date.from(now.plusSeconds(expiryMinutes * 60))).signWith(key).compact();
+  }
+
+  public String createBound(String phone,String role,String actor,long user,long phoneEpoch) {
+    Instant now=Instant.now();
+    return Jwts.builder().subject(phone).claim("role",role).claim("actor",actor)
+        .claim("uid",user).claim("phone_epoch",phoneEpoch).issuedAt(Date.from(now))
+        .expiration(Date.from(now.plusSeconds(expiryMinutes*60))).signWith(key).compact();
+  }
+
+  public static boolean matchesPhoneAccount(Claims claims,Map<String,Object> row,JdbcTemplate db) {
+    Object user=claims.get("uid");
+    Object epoch=claims.get("phone_epoch");
+    if (user!=null || epoch!=null) {
+      return user instanceof Number uid && epoch instanceof Number ver
+          && uid.longValue()==((Number)row.get("id")).longValue()
+          && ver.longValue()==((Number)row.get("phone_epoch")).longValue();
+    }
+    if (claims.get("sid") instanceof String sid) {
+      return !db.queryForList("""
+          SELECT id FROM admin_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL
+          AND expires_at>UTC_TIMESTAMP()
+          """,String.class,sid,row.get("id")).isEmpty();
+    }
+    String normalized;
+    try { normalized=OtpService.normalize(claims.getSubject()); }
+    catch (IllegalArgumentException legacy) { return true; }
+    return db.queryForList("SELECT mobile FROM mobile_token_fences WHERE mobile=?",String.class,normalized).isEmpty();
   }
 
   /** Admin access token. Bound to a server-side admin_sessions row (sid) so it can be revoked at any time. */

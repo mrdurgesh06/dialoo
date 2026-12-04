@@ -1,0 +1,3 @@
+ALTER TABLE feature_media
+  ADD COLUMN retention_hold BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN size_bytes INT UNSIGNED NULL;

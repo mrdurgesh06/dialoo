@@ -1,3 +1,6 @@
+import { WeeklySchedule } from '../../shared/WeeklySchedule.jsx';
+import { CustomerPortfolio } from '../partner/PartnerPortfolio.jsx';
+import { AssetGallery } from '../../shared/FeatureMedia.jsx';
 import React, { useEffect, useState } from 'react';
 import { catalogApi } from '../../shared/api.js';
 import { back } from '../../shared/router.js';
@@ -36,10 +39,15 @@ export default function ProviderPage({ id, fav, onFav, onBook }) {
           <div className="svc-row" key={s.id}><div><b>{s.name}</b><span className="muted"> · ~{s.duration_minutes} min</span></div><div className="row"><b>{money(s.price)}</b><button className="btn outline sm" onClick={() => onBook(p, s.id)}>{t('Add', 'जोड़ें')}</button></div></div>
         ))}
       </section>
+      <WeeklySchedule providerId={id} />
+      <CustomerPortfolio providerId={id} onBook={() => onBook(p)} />
       <section className="card">
         <h3>{t('Consumer reviews', 'कंज़्यूमर रिव्यू')}</h3>
+        {!!p.rating_distribution?.length && <div className="row wrap gap">
+          {p.rating_distribution.map((row) => <span key={row.rating}>{row.rating} ★ · {row.total}</span>)}
+        </div>}
         {p.reviews.length === 0 ? <p className="muted">{t('No reviews yet.', 'अभी कोई रिव्यू नहीं।')}</p> : p.reviews.map((r, i) => (
-          <div className="review" key={i}><div className="row between"><b>{r.customer_name}</b><Stars value={r.rating} /></div><p>{r.comment || '—'}</p>{r.provider_response && <p className="reply"><CornerDownRight size={14} aria-hidden="true" /> {r.provider_response}</p>}<span className="muted small">{dateTime(r.created_at)}</span></div>
+          <div className="review" key={i}><div className="row between"><b>{t('Verified customer', 'सत्यापित ग्राहक')}</b><Stars value={r.rating} /></div><p>{r.comment || '—'}</p><AssetGallery assets={r.media} />{r.provider_response && <p className="reply"><CornerDownRight size={14} aria-hidden="true" /> {r.provider_response}</p>}<span className="muted small">{dateTime(r.created_at)}</span></div>
         ))}
       </section>
       <div className="sticky-cta"><div><b>{money(p.price_from)}</b><span className="muted"> {t('onwards', 'से शुरू')}</span></div><button className="btn primary" onClick={() => onBook(p)}>{t('Book now', 'अभी बुक करें')}</button></div>

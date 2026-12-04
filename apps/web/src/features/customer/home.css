@@ -32,7 +32,9 @@
 .promo-orange .promo-cta{background:var(--orange);box-shadow:0 6px 14px rgba(249,115,22,.30)}.promo-orange .promo-cta:hover{background:#EA6A0A}
 
 /* ---------- quick promo cards (admin-managed banners) ---------- */
-.quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:-8px}
+.quick-grid{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:min(100%,380px);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.quick-grid:has(> :only-child){grid-auto-columns:100%}
+.quick-grid>.quick-card{scroll-snap-align:start}
 .quick-card{display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--line);border-radius:var(--radius-lg);padding:14px 18px;text-align:left;box-shadow:var(--shadow);transition:transform .18s var(--ease),border-color .18s,box-shadow .18s}
 .quick-card:hover{transform:translateY(-2px);border-color:var(--blue-line);box-shadow:var(--shadow-hover)}
 .quick-ico{width:48px;height:48px;border-radius:var(--radius-sm);background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;flex:none}
@@ -135,3 +137,13 @@
 }
 @media(max-width:380px){.promo-art{display:none}.promo-copy{max-width:100%}.pcard.compact{width:260px}}
 @media(hover:none){.cat:hover,.quick-card:hover,.offer:hover,.promo:hover{transform:none}}
+
+.banner-card{position:relative;isolation:isolate;overflow:hidden;min-height:100px}
+.banner-card.with-artwork{min-height:160px;color:white}
+.banner-card picture{position:absolute;inset:0;z-index:-1}
+.banner-card picture img{width:100%;height:100%;object-fit:cover;display:block}
+.banner-card.with-artwork:has(.banner-copy)::before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,#111827cb,#11182720)}
+.banner-card.with-artwork .quick-copy em{color:inherit}
+.banner-label{align-self:flex-start;padding:3px 8px;border-radius:6px;font-weight:600}
+
+.banner-copy{position:relative;z-index:1}

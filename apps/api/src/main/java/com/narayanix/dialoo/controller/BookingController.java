@@ -1,5 +1,9 @@
 package com.narayanix.dialoo.controller;
 
+import com.narayanix.dialoo.media.BookingPhotoService;
+import com.narayanix.dialoo.media.FeatureMedia;
+import com.narayanix.dialoo.media.ProfileMediaService;
+import com.narayanix.dialoo.service.ReviewRatings;
 import com.narayanix.dialoo.service.BookingService;
 import com.narayanix.dialoo.service.CurrentUser;
 import com.narayanix.dialoo.service.NotificationService;
@@ -12,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 /** Customer + provider booking APIs (SRS 10.8, 10.12, 10.13). */
@@ -21,29 +26,44 @@ public class BookingController {
       String scheduledAt, String urgency, @Size(max = 30) String couponCode, @Size(max = 120) String contactName, @Size(max = 20) String contactPhone,
       @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude,
       @Size(max = 40) String label, @Size(max = 120) String landmark, @Size(max = 120) String locality, @Size(max = 100) String city,
-      @Size(max = 80) String district, @Size(max = 80) String state, @Size(max = 10) String pincode, @Size(max = 300) String partnerInstructions, Boolean forSomeoneElse, Long sourceAddressId) {}
+      @Size(max = 80) String district, @Size(max = 80) String state, @Size(max = 10) String pincode, @Size(max = 300) String partnerInstructions, Boolean forSomeoneElse, Long sourceAddressId,
+      @Size(max = BookingPhotoService.MAX_ATTACHMENTS) List<@NotBlank @Pattern(regexp = "[0-9a-f-]{36}") String> photoDraftIds) {}
   public record StatusUpdate(@NotBlank String status, @Size(max = 255) String reason, @Pattern(regexp = "([0-9]{4})?") String startCode, @DecimalMin("0.0") BigDecimal finalAmount) {}
-  public record ReviewCreate(@NotNull Long bookingId, @Min(1) @Max(5) int rating, @Size(max = 1000) String comment) {}
+  public record ReviewCreate(@NotNull Long bookingId, @Min(1) @Max(5) int rating, @Size(max = 1000) String comment, @Size(max=5) List<String> drafts) {}
   public record ReplyReq(@NotBlank @Size(max = 1000) String response) {}
   public record MessageReq(@NotBlank @Size(max = 1000) String body) {}
 
   private static final java.util.Set<String> ACTIVE_FOR_PARTNER = java.util.Set.of("ACCEPTED", "ON_THE_WAY", "IN_PROGRESS");
   private final JdbcTemplate db; private final CurrentUser me; private final BookingService bookings; private final NotificationService notify; private final Sql sql;
-  public BookingController(JdbcTemplate db, CurrentUser me, BookingService bookings, NotificationService notify, Sql sql) {
+  private final BookingPhotoService photos;
+  private final FeatureMedia reviewMedia;
+  private final ProfileMediaService profiles;
+  public BookingController(JdbcTemplate db, CurrentUser me, BookingService bookings, NotificationService notify, Sql sql, BookingPhotoService photos, FeatureMedia reviewMedia,ProfileMediaService profiles) {
+    this.profiles=profiles;
+    this.reviewMedia = reviewMedia;
+    this.photos = photos;
     this.db = db; this.me = me; this.bookings = bookings; this.notify = notify; this.sql = sql;
   }
 
+  @Transactional
   @PostMapping("/bookings") public Map<String, Object> create(@Valid @RequestBody BookingCreate r, Authentication a) {
-    return bookings.create(me.id(a), new BookingService.CreateRequest(r.providerId(), r.serviceId(), r.serviceAddress(), r.description(), r.scheduledAt(),
+    long ownerId = me.id(a);
+    List<String> draftIds = r.photoDraftIds() == null ? List.of() : r.photoDraftIds();
+    photos.lockDrafts(ownerId, draftIds);
+    Map<String, Object> booking = bookings.create(ownerId, new BookingService.CreateRequest(r.providerId(), r.serviceId(), r.serviceAddress(), r.description(), r.scheduledAt(),
       r.urgency(), r.couponCode(), r.contactName(), r.contactPhone(), r.latitude(), r.longitude(),
       r.label(), r.landmark(), r.locality(), r.city(), r.district(), r.state(), r.pincode(), r.partnerInstructions(), Boolean.TRUE.equals(r.forSomeoneElse()), r.sourceAddressId()));
+    photos.attachDrafts(ownerId, ((Number) booking.get("id")).longValue(), draftIds);
+    return booking;
   }
 
   @GetMapping("/bookings") public List<Map<String, Object>> mine(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size, Authentication a) {
     int s = Math.min(Math.max(size, 1), 50), p = Math.max(page, 0);
-    return db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.payment_status,b.eta_minutes,b.scheduled_at,b.provider_id," +
-      "p.business_name,p.avatar_emoji,c.name AS category,c.icon AS category_icon,s.name AS service_name,(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
+    var rows = db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.payment_status,b.eta_minutes,b.scheduled_at,b.provider_id,b.service_id," +
+      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.icon AS category_icon,s.name AS service_name,(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
       "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.customer_id=? ORDER BY b.created_at DESC LIMIT ? OFFSET ?", me.id(a), s, p * s);
+    profiles.addPartnerArtwork(rows,"provider_id","photo_url");
+    return rows;
   }
 
   /**
@@ -52,12 +72,14 @@ public class BookingController {
    * (ARRIVED is a tracking-session state; the booking itself stays ON_THE_WAY until the start code is verified).
    */
   @GetMapping("/bookings/active") public List<Map<String, Object>> active(Authentication a) {
-    return db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.updated_at,b.scheduled_at,b.eta_minutes,b.provider_id,b.total_amount," +
-      "p.business_name,p.avatar_emoji,c.name AS category,c.icon AS category_icon,s.name AS service_name," +
+    var rows = db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.updated_at,b.scheduled_at,b.eta_minutes,b.provider_id,b.total_amount," +
+      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.icon AS category_icon,s.name AS service_name," +
       "(SELECT ts.status FROM tracking_sessions ts WHERE ts.booking_id=b.id ORDER BY ts.id DESC LIMIT 1) AS journey_state " +
       "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
       "WHERE b.customer_id=? AND b.status IN ('REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS') " +
       "ORDER BY FIELD(b.status,'ON_THE_WAY','IN_PROGRESS','ACCEPTED','REQUESTED'), b.created_at DESC LIMIT 20", me.id(a));
+    profiles.addPartnerArtwork(rows, "provider_id", "photo_url");
+    return rows;
   }
 
   /** Tracking screen: details + timeline. The start code is shown only to the customer; the provider phone only after acceptance. */
@@ -75,6 +97,7 @@ public class BookingController {
     if (isCustomer && (status.equals("REQUESTED") || BookingService.TERMINAL.contains(status) && !status.equals("COMPLETED"))) d.remove("provider_phone");
     d.put("timeline", bookings.timeline(id));
     d.put("viewerIsCustomer", isCustomer);
+    profiles.addPartnerArtwork(List.of(d),"provider_id","photo_url");
     return d;
   }
 
@@ -84,16 +107,28 @@ public class BookingController {
 
   @PatchMapping("/bookings/{id}/status") public Map<String, Object> status(@PathVariable long id, @Valid @RequestBody StatusUpdate r, Authentication a) {
     long uid = me.id(a);
-    return bookings.transition(id, uid, me.actor(a), r.status(), r.reason(), r.startCode(), r.finalAmount());
+    bookings.transition(id, uid, me.actor(a), r.status(), r.reason(), r.startCode(), r.finalAmount());
+    return detail(id, a);
   }
 
   @PostMapping("/bookings/{id}/payment-received") public Map<String, Object> paid(@PathVariable long id, Authentication a) {
-    return bookings.markPaid(id, me.id(a));
+    bookings.markPaid(id, me.id(a));
+    return detail(id, a);
   }
 
   @GetMapping("/bookings/{id}/messages") public List<Map<String, Object>> messages(@PathVariable long id, Authentication a) {
     long uid = me.id(a); access(id, uid);
-    return db.queryForList("SELECT m.id,m.body,m.created_at,m.sender_id,(m.sender_id=?) AS mine,u.full_name AS sender_name FROM booking_messages m JOIN users u ON u.id=m.sender_id WHERE m.booking_id=? ORDER BY m.id DESC LIMIT 100", uid, id);
+    var rows = db.queryForList("""
+        SELECT m.id,m.body,m.created_at,m.sender_id,(m.sender_id=?) AS mine,u.full_name AS sender_name,
+          (p.user_id=m.sender_id) AS partner_sender,
+          CASE WHEN p.user_id=m.sender_id THEN p.avatar_index ELSE NULL END AS avatar_index,
+          CASE WHEN p.user_id=m.sender_id THEN p.id ELSE NULL END AS sender_provider_id
+        FROM booking_messages m JOIN users u ON u.id=m.sender_id JOIN bookings b ON b.id=m.booking_id
+        JOIN providers p ON p.id=b.provider_id WHERE m.booking_id=? ORDER BY m.id DESC LIMIT 100
+        """, uid,id);
+    profiles.addPartnerArtwork(rows,"sender_provider_id","photo_url");
+    rows.forEach(row->row.remove("sender_provider_id"));
+    return rows;
   }
 
   @PostMapping("/bookings/{id}/messages") public Map<String, Object> send(@PathVariable long id, @Valid @RequestBody MessageReq r, Authentication a) {
@@ -107,26 +142,29 @@ public class BookingController {
     return Map.of("id", mid);
   }
 
+  @Transactional
   @PostMapping("/reviews") public Map<String, Object> review(@Valid @RequestBody ReviewCreate r, Authentication a) {
     long uid = me.id(a);
     var rows = db.queryForList("SELECT b.provider_id,b.booking_code,p.business_name,p.user_id FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=? AND b.customer_id=? AND b.status='COMPLETED'", r.bookingId(), uid);
     if (rows.isEmpty()) throw new IllegalArgumentException("Only completed bookings can be reviewed");
     long pid = ((Number) rows.get(0).get("provider_id")).longValue();
+    ReviewRatings.lock(db,pid);
     long rid = sql.insert("INSERT INTO reviews(booking_id,customer_id,provider_id,rating,comment) VALUES(?,?,?,?,?)", r.bookingId(), uid, pid, r.rating(), r.comment());
-    db.update("UPDATE providers SET average_rating=(SELECT ROUND(AVG(rating),2) FROM reviews WHERE provider_id=? AND status='PUBLISHED'),review_count=(SELECT COUNT(*) FROM reviews WHERE provider_id=? AND status='PUBLISHED') WHERE id=?", pid, pid, pid);
+    reviewMedia.attach(uid, FeatureMedia.Purpose.REVIEW, rid, r.drafts() == null ? List.of() : r.drafts());
+    ReviewRatings.recalculate(db,pid);
     notify.toUser(((Number) rows.get(0).get("user_id")).longValue(), "REVIEW_RECEIVED", "New " + r.rating() + "-star review", "Booking " + rows.get(0).get("booking_code") + ": " + (r.comment() == null ? "" : r.comment()), "BOOKING", r.bookingId(), "PROVIDER", "NORMAL");
-    notify.toStaff("REVIEW_RECEIVED", "New review (" + r.rating() + "★)", rows.get(0).get("business_name") + " received a " + r.rating() + "-star review.", "BOOKING", r.bookingId(), "LOW");
+    notify.toStaff("REVIEW_RECEIVED", "New review (" + r.rating() + "\u2605)", rows.get(0).get("business_name") + " received a " + r.rating() + "-star review.", "BOOKING", r.bookingId(), "LOW");
     return Map.of("message", "Review saved", "id", rid);
   }
 
   @PostMapping("/reviews/{id}/reply") public Map<String, Object> reply(@PathVariable long id, @Valid @RequestBody ReplyReq r, Authentication a) {
-    int n = db.update("UPDATE reviews r JOIN providers p ON p.id=r.provider_id SET r.provider_response=?, r.responded_at=UTC_TIMESTAMP() WHERE r.id=? AND p.user_id=?", r.response().trim(), id, me.id(a));
+    int n = db.update("UPDATE reviews r JOIN providers p ON p.id=r.provider_id SET r.provider_response=?, r.responded_at=UTC_TIMESTAMP() WHERE r.id=? AND p.user_id=? AND r.status='PUBLISHED'", r.response().trim(), id, me.id(a));
     if (n == 0) throw new IllegalArgumentException("Review not found");
     return Map.of("message", "Reply posted");
   }
 
   private void access(long bookingId, long uid) {
     Integer n = db.queryForObject("SELECT COUNT(*) FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=? AND (b.customer_id=? OR p.user_id=?)", Integer.class, bookingId, uid, uid);
-    if (n == null || n == 0) throw new IllegalArgumentException("Booking not found or access denied");
+    if (n == null || n == 0) throw new org.springframework.dao.EmptyResultDataAccessException("Booking not found", 1);
   }
 }

@@ -10,7 +10,8 @@ RUN for i in 1 2 3 4 5 6; do mvn -s settings.xml -q -B -DskipTests -Dmaven.wagon
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-RUN useradd -r -u 1001 dialoo
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* && useradd -r -u 1001 dialoo
 COPY --from=build /app/target/dialoo-api.jar app.jar
 USER dialoo
 EXPOSE 8080

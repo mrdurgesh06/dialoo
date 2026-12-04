@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import BookingComplaints from '../../shared/BookingComplaints.jsx';
+import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
 import { catalogApi, providerApi, customerApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
 import { Empty, Sheet, Spinner, StatusBadge, dateTime, money, timeAgo, useT, useToast, usePolling } from '../../shared/ui.jsx';
@@ -46,6 +48,8 @@ export function BecomeProvider({ user, onNeedLogin, onLocate }) {
     </form>
   );
 }
+
+const TERMINAL_PHOTO_STATUSES = new Set(['REJECTED', 'CANCELLED', 'EXPIRED']);
 
 export default function ProviderDashboard({ user, onNeedLogin }) {
   const t = useT(); const toast = useToast();
@@ -107,6 +111,8 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
           <h3>{r.category_icon} {r.service_name || r.category} · {money(r.total_amount)}</h3>
           <p><b>{r.contact_name || r.customer_name}</b> · {r.service_address}</p>
           {r.partner_instructions && <p className="muted">{t('Instructions', 'निर्देश')}: {r.partner_instructions}</p>}
+          {!TERMINAL_PHOTO_STATUSES.has(r.status) && <BookingPhotoGallery bookingId={r.id}
+            workStage={['ACCEPTED', 'ON_THE_WAY'].includes(r.status) ? 'BEFORE' : r.status === 'IN_PROGRESS' ? 'AFTER' : null} />}
           {r.description && <p className="muted">“{r.description}”</p>}
           <p className="muted small">{r.scheduled_at ? <><CalendarClock size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {dateTime(r.scheduled_at)}</> : <><Zap size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {t('ASAP', 'तुरंत')}</>} · {timeAgo(r.created_at)}</p>
           <JobSteps status={r.status} paid={r.payment_status === 'PAID'} />
@@ -119,6 +125,7 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
             {r.status === 'COMPLETED' && r.payment_status !== 'PAID' && <button className="btn outline sm" onClick={() => act(() => providerApi.paymentReceived(r.id), t('Payment recorded', 'भुगतान दर्ज'))}><Banknote size={16} aria-hidden="true" />{t('Mark paid', 'भुगतान मिला')}</button>}
             {r.status === 'COMPLETED' && r.payment_status === 'PAID' && <span className="ok"><Banknote size={16} aria-hidden="true" style={{ verticalAlign: '-3px' }} /> {t('Paid', 'भुगतान मिला')}</span>}
           </div>
+          <BookingComplaints bookingId={r.id} />
           <div className="row gap wrap job-more">
             {['ACCEPTED', 'ON_THE_WAY'].includes(r.status) && <button className="btn danger-outline sm" onClick={() => setRejectFor({ ...r, cancel: true })}>{t('Cancel', 'रद्द')}</button>}
             {['ACCEPTED', 'ON_THE_WAY', 'IN_PROGRESS'].includes(r.status) && r.contact_phone && <a className="btn outline sm" href={`tel:${r.contact_phone}`}><Phone size={16} aria-hidden="true" />{t('Call consumer', 'कंज़्यूमर को कॉल')}</a>}

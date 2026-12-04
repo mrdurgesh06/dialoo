@@ -33,11 +33,11 @@ public class AuthController {
  public record OtpVerify(@NotBlank String mobile,@NotBlank @Pattern(regexp="[0-9]{6}") String otp,String actor,Boolean acceptedTerms){}
  public record WidgetVerify(@NotBlank @Size(max=4000) String accessToken,String actor,Boolean acceptedTerms){}
  public record RefreshRequest(@NotBlank String refreshToken){}
- public record ProfileUpdate(@Size(min=2,max=120) String fullName,@Size(max=190) String email,@Pattern(regexp="en|hi") String preferredLanguage){}
+ public record ProfileUpdate(@Size(min=2,max=120) String fullName,@Size(max=190) @jakarta.validation.constraints.Email String email,@Pattern(regexp="en|hi") String preferredLanguage){}
 
  // ---- Existing password flow (unchanged behaviour) ----
  @PostMapping("/register") public Map<String,Object> register(@Valid @RequestBody Register r,HttpServletRequest req){
-   String phone=r.phone().replaceAll("[ -]",""); if(db.queryForList("SELECT id FROM users WHERE phone=?",phone).size()>0) throw new IllegalArgumentException("This mobile number is already registered");
+   String phone=OtpService.normalize(r.phone()); if(!db.queryForList("SELECT id FROM users WHERE phone IN (?,?,?,?)",phone,"+91"+phone,"91"+phone,"0"+phone).isEmpty()) throw new IllegalArgumentException("This mobile number is already registered");
    db.update("INSERT INTO users(full_name,phone,email,password_hash,role,public_id) VALUES(?,?,?,?, 'CUSTOMER', UPPER(SUBSTRING(REPLACE(UUID(),'-',''),1,26)))",r.fullName().trim(),phone,r.email(),encoder.encode(r.password()));
    return loginResult(phone,"CUSTOMER",req);
  }
@@ -74,7 +74,7 @@ public class AuthController {
    return completeOtpLogin(otp.verify(r.mobile(),r.otp()),r.actor(),r.acceptedTerms(),req);
  }
  private Map<String,Object> completeOtpLogin(String mobile,String actor,Boolean acceptedTerms,HttpServletRequest req){
-   var rows=db.queryForList("SELECT id,phone,role,enabled FROM users WHERE phone IN (?,?) ORDER BY id LIMIT 1",mobile,"+91"+mobile);
+   var rows=db.queryForList("SELECT id,phone,role,enabled FROM users WHERE phone IN (?,?,?,?) ORDER BY id LIMIT 1",mobile,"+91"+mobile,"91"+mobile,"0"+mobile);
    boolean isNew=rows.isEmpty();
    if(isNew){ db.update("INSERT INTO users(full_name,phone,password_hash,role,public_id) VALUES('Dialoo User',?,NULL,'CUSTOMER',UPPER(SUBSTRING(REPLACE(UUID(),'-',''),1,26)))",mobile); }
    else if(!Boolean.TRUE.equals(rows.get(0).get("enabled"))) throw new IllegalArgumentException("This account is disabled. Please contact support.");
@@ -123,7 +123,12 @@ public class AuthController {
    out.put("actor",a.getAuthorities().stream().anyMatch(g->"ACTOR_PROVIDER".equals(g.getAuthority()))?"PROVIDER":"CUSTOMER"); return out;
  }
  @PatchMapping("/me") public Map<String,Object> updateMe(@Valid @RequestBody ProfileUpdate p,org.springframework.security.core.Authentication a){
-   db.update("UPDATE users SET full_name=COALESCE(?,full_name),email=COALESCE(?,email),preferred_language=COALESCE(?,preferred_language) WHERE phone=?",p.fullName()==null?null:p.fullName().trim(),(p.email()==null||p.email().isBlank())?null:p.email().trim(),p.preferredLanguage(),a.getName());
+   if (p.fullName()!=null && p.fullName().strip().length()<2) throw new IllegalArgumentException("Enter a name with at least two characters.");
+   db.update("""
+       UPDATE users SET full_name=COALESCE(?,full_name),
+       email=CASE WHEN ? THEN NULLIF(?, '') ELSE email END,
+       preferred_language=COALESCE(?,preferred_language) WHERE phone=?
+       """,p.fullName()==null?null:p.fullName().strip(),p.email()!=null,p.email()==null?null:p.email().strip(),p.preferredLanguage(),a.getName());
    return me(a);
  }
 }

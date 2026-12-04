@@ -19,12 +19,14 @@ public class PricingService {
     Map<String, Object> p = db.queryForMap("SELECT p.price_from, c.base_visit_fee FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.id=?", providerId);
     BigDecimal service = (BigDecimal) p.get("price_from");
     if (serviceId != null) {
-      List<BigDecimal> sp = db.queryForList("SELECT price FROM provider_services WHERE provider_id=? AND service_id=?", BigDecimal.class, providerId, serviceId);
-      if (!sp.isEmpty()) service = sp.get(0);
-      else {
-        List<BigDecimal> base = db.queryForList("SELECT base_price FROM services WHERE id=? AND is_active=TRUE", BigDecimal.class, serviceId);
-        if (!base.isEmpty()) service = base.get(0);
-      }
+      List<BigDecimal> prices = db.queryForList("""
+        SELECT COALESCE(ps.price, s.base_price)
+        FROM providers p JOIN services s ON s.id=?
+        LEFT JOIN provider_services ps ON ps.provider_id=p.id AND ps.service_id=s.id
+        WHERE p.id=? AND s.is_active=TRUE AND (ps.id IS NOT NULL OR s.category_id=p.category_id)
+        """, BigDecimal.class, serviceId, providerId);
+      if (prices.isEmpty()) throw new IllegalArgumentException("This service is no longer available. Please choose another service.");
+      service = prices.getFirst();
     }
     BigDecimal visit = ((BigDecimal) p.get("base_visit_fee")).add(settings.getDecimal("PLATFORM_FEE", "0"));
     BigDecimal tax = service.multiply(settings.getDecimal("TAX_PERCENT", "5")).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);

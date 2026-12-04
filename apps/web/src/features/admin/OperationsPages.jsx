@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ProviderAvatar } from '../../shared/parts.jsx';
+import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
 import { adminApi } from '../../shared/api.js';
 import { Empty, Sheet, Spinner, StatusBadge, dateTime, money, timeAgo, useToast, usePolling } from '../../shared/ui.jsx';
 import { ArrowRight, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Sparkles, Star, TicketPercent } from 'lucide-react';
@@ -96,6 +98,7 @@ function BookingDetail({ id, onClose, can, onChanged }) {
         <dl className="adm-dl"><dt>Service</dt><dd>{b.service_name || b.category}</dd><dt>Notes</dt><dd>{b.description || '—'}</dd><dt>Schedule</dt><dd>{b.scheduled_at ? dateTime(b.scheduled_at) : 'ASAP'}</dd>
           <dt>Bill</dt><dd>Service {money(b.service_amount)} + fee {money(b.visit_fee)} + tax {money(b.tax_amount)} − discount {money(b.discount_amount)} {b.coupon_code ? `(${b.coupon_code})` : ''}</dd><dt>Payment</dt><dd>{b.payment_status}</dd>
           {b.cancel_reason && <><dt>Cancel reason</dt><dd>{b.cancel_reason}</dd></>}</dl>
+        <BookingPhotoGallery key={b.id} bookingId={b.id} admin />
         <h4>Timeline</h4><ul className="adm-timeline">{b.timeline.slice().reverse().map((e, i) => <li key={i}><b>{e.to_status}</b><span>{dateTime(e.created_at)} · {e.actor_role || 'system'}</span>{e.reason && <em>{e.reason}</em>}</li>)}</ul>
         {cancellable && can('BOOKING_MANAGE') && (ask ? <div><textarea rows="2" placeholder="Reason (sent to customer and provider)" value={reason} onChange={(e) => setReason(e.target.value)} /><button className="adm-btn danger" disabled={reason.trim().length < 3} onClick={cancel}>Confirm cancel</button></div> : <button className="adm-btn danger-o" onClick={() => setAsk(true)}>Cancel this booking</button>)}
       </div>}
@@ -117,7 +120,7 @@ export function ProvidersPage({ can }) {
       {!data ? <Spinner /> : data.items.length === 0 ? <Empty icon={<CircleCheck size={26} aria-hidden="true" />} title={status === 'PENDING' ? 'No pending applications' : 'No providers'} /> : (
         <div className="prov-grid">{data.items.map((p) => (
           <article className="adm-card prov" key={p.id}>
-            <div className="row between"><h3>{p.business_name}</h3><span className={`badge ${p.status === 'APPROVED' ? 'green' : p.status === 'PENDING' ? 'amber' : 'red'}`}>{p.status}</span></div>
+            <div className="row between"><h3><ProviderAvatar p={p} size={32} /> {p.business_name}</h3><span className={`badge ${p.status === 'APPROVED' ? 'green' : p.status === 'PENDING' ? 'amber' : 'red'}`}>{p.status}</span></div>
             <p className="muted">{p.category} · {p.city} · {p.years_experience || 0} yrs · from {money(p.price_from)}</p>
             <p>{p.full_name} · <a href={`tel:${p.phone}`}>{p.phone}</a></p><p className="muted small">{p.address}</p>{p.description && <p className="small">“{p.description}”</p>}
             <p className="muted small">ID {p.public_id} · <Star size={12} fill="currentColor" aria-hidden="true" style={{ verticalAlign: '-1px' }} /> {Number(p.average_rating).toFixed(1)} ({p.review_count}) · {p.completed_jobs_count} jobs · applied {timeAgo(p.created_at)}</p>

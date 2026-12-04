@@ -1,7 +1,9 @@
+import MobileChange from '../../shared/MobileChange.jsx';
 import React, { useEffect, useState } from 'react';
+import ProfileAppearance from '../../shared/ProfileAppearance.jsx';
 import { authApi, catalogApi, customerApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
-import { Empty, Spinner, money, useT, useToast, useRole } from '../../shared/ui.jsx';
+import { Empty, Sheet, Spinner, money, useT, useToast, useRole } from '../../shared/ui.jsx';
 import { ProviderCard } from '../../shared/parts.jsx';
 import MyAddresses from '../../shared/location/MyAddresses.jsx';
 import { useLocation } from '../../shared/location/locationContext.js';
@@ -71,13 +73,41 @@ export function Projects({ user, onNeedLogin, city }) {
   );
 }
 
-export function Profile({ user, favs, onFav, onBook, onLogout, onNeedLogin, lang, setLang }) {
+export function Profile({ user, onUserUpdated, favs, onFav, onBook, onLogout, onNeedLogin, lang, setLang }) {
   const t = useT(); const { switchToPartner } = useRole(); const toast = useToast(); const [favRows, setFavRows] = useState([]);
   useEffect(() => { Promise.all(favs.slice(0, 8).map((id) => catalogApi.provider(id).catch(() => null))).then((r) => setFavRows(r.filter(Boolean))); }, [favs]);
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  async function saveProfile(event) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const updated = await authApi.updateMe({ ...edit, fullName: edit.fullName.trim(), email: edit.email.trim() });
+      onUserUpdated?.(updated);
+      if (updated.preferred_language) setLang(updated.preferred_language);
+      setEdit(null);
+    } catch (error) { toast(error.message, 'err'); }
+    finally { setSaving(false); }
+  }
   if (!user) return <Empty icon={<UserRound size={26} aria-hidden="true" />} title={t('You are browsing as a guest', 'आप गेस्ट के रूप में हैं')} action={<button className="btn primary" onClick={onNeedLogin}>{t('Sign in / Sign up', 'साइन इन / साइन अप')}</button>} />;
   return (
     <div>
-      <section className="card profile-head"><div className="avatar xl">{(user.full_name || 'U')[0].toUpperCase()}</div><div><h2>{user.full_name}</h2><p className="muted">{user.phone}{user.email ? ` · ${user.email}` : ''}</p></div></section>
+      <section className="card profile-head"><ProfileAppearance key={user.id} lang={lang} fallback={<div className="avatar xl">{(user.full_name || 'U')[0].toUpperCase()}</div>} /><div><h2>{user.full_name}</h2><p className="muted">{user.phone}{user.email ? ` · ${user.email}` : ''}</p></div></section>
+      <button className="btn outline" onClick={() => setEdit({ fullName: user.full_name || '', email: user.email || '', preferredLanguage: lang })}>
+        {t('Edit profile', 'प्रोफ़ाइल बदलें')}
+      </button>
+      <Sheet open={!!edit} title={t('Edit profile', 'प्रोफ़ाइल बदलें')} onClose={() => { if (!saving) setEdit(null); }}>
+        {edit && <form className="field" onSubmit={saveProfile}>
+          <label>{t('Full name', 'पूरा नाम')}<input required minLength={2} maxLength={120} value={edit.fullName} onChange={(e) => setEdit({ ...edit, fullName: e.target.value })} /></label>
+          <label>{t('Email', 'ईमेल')}<input type="email" maxLength={190} value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} /></label>
+          <label>{t('Language', 'भाषा')}<select value={edit.preferredLanguage} onChange={(e) => setEdit({ ...edit, preferredLanguage: e.target.value })}>
+            <option value="en">English</option><option value="hi">हिन्दी</option>
+          </select></label>
+          <button className="btn primary" disabled={saving}>{t('Save', 'सेव करें')}</button>
+        </form>}
+      </Sheet>
+      <MobileChange onChanged={onLogout} />
       <div className="menu">
         <button onClick={() => go('/bookings')}><ClipboardList size={20} aria-hidden="true" />{t('My bookings', 'मेरी बुकिंग')}<i><ChevronRight size={18} aria-hidden="true" /></i></button>
         

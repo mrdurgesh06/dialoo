@@ -6,6 +6,8 @@ import { LocationProvider } from '../../src/shared/location/LocationProvider.jsx
 import { LocationNotices, LocationSelector } from '../../src/shared/location/LocationSelector.jsx';
 import MyAddresses from '../../src/shared/location/MyAddresses.jsx';
 import Checkout from '../../src/features/customer/Checkout.jsx';
+import { profileApi } from '../../src/shared/api.js';
+import { ProviderAvatar } from '../../src/shared/parts.jsx';
 
 const t = (en, hi) => en;
 const wait = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -80,6 +82,32 @@ export async function run(H) {
   ok('serviceability re-checked right before booking', calls.findIndex((c) => c.u.includes('/serviceability') && c.i > 0) !== -1 && calls.filter((c) => c.u.includes('/serviceability')).length >= 2);
   await unmount(m);
 
+  for (const mode of ['success', 'second-fails', 'mixed-media']) {
+    reset();
+    H.setPhotoMode(mode);
+    m = await mount(wrap(<Checkout target={target} user={USER} onClose={() => {}} />, USER));
+    await wait(350);
+    const input = q('#booking-photos');
+    Object.defineProperty(input, 'files', { value: [
+      new File(['photo'], 'first.png', { type: 'image/png' }),
+      mode === 'mixed-media'
+        ? new File(['video'], 'second.mp4', { type: 'video/mp4' })
+        : new File(['photo'], 'second.png', { type: 'image/png' }),
+    ] });
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await click(btn('Place booking'));
+    const drafts = calls.filter((c) => c.m === 'POST' && c.u === '/me/booking-photo-drafts');
+    const booking = calls.find((c) => c.m === 'POST' && c.u === '/bookings');
+    ok(`photos are uploaded as multipart (${mode})`, drafts.length === 2 && drafts.every((c) => c.b.multipart));
+    if (mode !== 'second-fails') {
+      ok('completed uploads are attached to the booking request', booking?.b.photoDraftIds?.join(',') === 'photo-1,photo-2');
+    } else {
+      ok('failed upload leaves the booking unsubmitted and discards completed drafts',
+        !booking && calls.some((c) => c.m === 'DELETE' && c.u.endsWith('/photo-1')));
+    }
+    await unmount(m);
+  }
+
   // ---------- 5b. regression: choosing an address inside the booking sheet must NOT close the booking sheet ----------
   reset(); H.db.addresses.push({ ...H.db.addresses[0], id: 2, label: 'OFFICE', is_default: false, address_line: '5 Market Rd, Sahaswan, Uttar Pradesh - 243638', locality: 'Market Rd', house_no: '5', landmark: null });
   let closedCalls = 0;
@@ -151,5 +179,22 @@ export async function run(H) {
   await unmount(m);
   ok('leaving the app removes the account-scoped location from the device', !Object.keys(window.localStorage).some((k) => k.startsWith('dialoo-svcloc') || k.startsWith('dialoo-recents')));
   ok('saved addresses and contact numbers are never in browser storage', !JSON.stringify(window.localStorage).includes('9876543210'));
+  const remoteArtwork = 'https://media.example.test/partner.jpg';
+  m = await mount(<ProviderAvatar p={{ business_name: 'Verified Partner', photo_url: remoteArtwork, avatar_index: 2 }} size={28} />);
+  const image = q('.pavatar img', m.host);
+  ok('compact Partner artwork uses the synchronized photo', image?.getAttribute('src') === remoteArtwork);
+  await act(async () => image?.dispatchEvent(new window.Event('error')));
+  ok('expired Partner artwork falls back to the synchronized avatar', q('.pavatar img', m.host)?.getAttribute('src') === '/partner-avatars/2.webp');
+  await unmount(m);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ publishPhoto: false }) });
+    window.localStorage.setItem('dialoo-cache:a:/old-artwork', '{"data":"stale"}');
+    await profileApi.publishPhoto(false);
+    ok('changing Partner artwork visibility invalidates authenticated offline caches',
+      window.localStorage.getItem('dialoo-cache:a:/old-artwork') === null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
   return results;
 }

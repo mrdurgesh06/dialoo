@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, BadgeCheck, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Droplets, Heart, LayoutGrid, Megaphone, SearchX, ShieldCheck, Siren, Star, TicketPercent, Wrench, Zap } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Droplets, Heart, LayoutGrid, Megaphone, SearchX, ShieldCheck, Siren, Star, TicketPercent, Zap } from 'lucide-react';
 import { catalogApi, customerApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
 import { CategoryIcon, ServiceIcon } from '../../shared/icons.jsx';
@@ -8,12 +8,6 @@ import { ProviderCard } from '../../shared/parts.jsx';
 import { useLocation } from '../../shared/location/locationContext.js';
 import { ServiceabilityNotice } from '../../shared/location/LocationSelector.jsx';
 import './home.css';
-
-/** Existing service illustration (public/service-icons) with an icon fallback if the file is missing. */
-function HeroArt({ src, fallback }) {
-  const [bad, setBad] = useState(false);
-  return bad ? fallback : <img src={src} alt="" width="256" height="256" decoding="async" draggable="false" onError={() => setBad(true)} />;
-}
 
 /** Horizontal scroller: swipe on touch, arrow buttons on desktop. */
 function Rail({ children }) {
@@ -36,7 +30,17 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
   const [copied, setCopied] = useState(null);
   const [tab, setTab] = useState('recent'); const [favCache, setFavCache] = useState({});
 
-  useEffect(() => { catalogApi.categories().then(setCats).catch(() => setCats([])); catalogApi.banners().then(setBanners).catch(() => {}); catalogApi.coupons().then(setCoupons).catch(() => {}); }, []);
+  useEffect(() => { catalogApi.categories().then(setCats).catch(() => setCats([])); catalogApi.coupons().then(setCoupons).catch(() => {}); }, []);
+  useEffect(() => {
+    let active = true;
+    const refreshBanners = () => catalogApi.banners()
+      .then((items) => { if (active) setBanners(items); })
+      .catch(() => {});
+    refreshBanners();
+    const timer = setInterval(refreshBanners, 180_000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
   // Nearby partners follow the SELECTED service location. `live` drops the answer of an earlier location so it can never replace the current one,
   // and nothing is requested (or faked) for a place Dialoo does not cover.
   useEffect(() => {
@@ -70,10 +74,16 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
   const favRows = favIds.map((id) => favCache[id]).filter(Boolean);
   const favLoading = favIds.some((id) => !(id in favCache));
 
-  // gentle auto-scroll for the admin promo rail
   useEffect(() => {
-    if (banners.length < 2) return undefined;
-    const id = setInterval(() => { const el = bannerRail.current; if (!el) return; const next = el.scrollLeft + el.clientWidth * 0.85; el.scrollTo({ left: next >= el.scrollWidth - el.clientWidth ? 0 : next, behavior: 'smooth' }); }, 4500);
+    const rail = bannerRail.current;
+    if (!rail || banners.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return undefined;
+    }
+    const id = setInterval(() => {
+      if (document.hidden || rail.matches(':hover, :focus-within')) return;
+      const next = [...rail.children].find((slide) => slide.offsetLeft > rail.scrollLeft + 2);
+      rail.scrollTo({ left: next?.offsetLeft ?? 0, behavior: 'smooth' });
+    }, 4500);
     return () => clearInterval(id);
   }, [banners]);
 
@@ -82,10 +92,30 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
     setCopied(code); setTimeout(() => setCopied((c) => (c === code ? null : c)), 2000);
     toast(`${code} ${t('copied — use it at checkout', 'कॉपी हुआ — चेकआउट पर लगाएँ')}`, 'ok');
   };
-  const bannerClick = (b) => { if (b.coupon_code) copy(b.coupon_code); if (b.target_category_slug) go(`/browse?cat=${b.target_category_slug}`); };
-  const bookPlumber = () => { const c = cats?.find((x) => /plumb/i.test(x.slug || x.name || '')); go(c ? `/browse?cat=${c.slug}` : `/browse?q=${encodeURIComponent('plumber')}`); };
-  // the two hero promotions above replace their admin-managed twins; any other admin banner still shows below
-  const extraBanners = banners.filter((b) => !/plumb/i.test(b.target_category_slug || '') && !(b.cta_label && /join/i.test(b.cta_label)));
+  const bannerClick = (banner) => {
+    const action = banner.presentation?.action || 'LEGACY';
+    const target = banner.presentation?.target;
+    switch (action) {
+      case 'NONE': return;
+      case 'SERVICE': return go(`/browse?q=${encodeURIComponent(target)}`);
+      case 'CATEGORY': return go(`/browse?cat=${encodeURIComponent(target)}`);
+      case 'COUPON': return copy(target);
+      case 'OFFER': return document.getElementById('home-offers')?.scrollIntoView({ block: 'start' });
+      case 'EXTERNAL': {
+        try {
+          const url = new URL(target);
+          if (url.protocol === 'https:' && url.hostname && !url.username && !url.password && !url.port) {
+            window.open(url.href, '_blank', 'noopener,noreferrer');
+          }
+        } catch { /* Invalid targets from an older backend are ignored. */ }
+        return;
+      }
+      default:
+        if (banner.coupon_code) copy(banner.coupon_code);
+        if (banner.target_category_slug) return go(`/browse?cat=${encodeURIComponent(banner.target_category_slug)}`);
+        if (!banner.coupon_code) go('/browse');
+    }
+  };
   // conditions come straight from the coupon API fields (nothing is invented)
   const couponTerms = (c) => [
     Number(c.min_order) > 0 && `${t('Min order', 'न्यूनतम ऑर्डर')} ₹${Number(c.min_order)}`,
@@ -97,27 +127,33 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
   return (
     <div className="home">
       <ServiceabilityNotice />
-      {/* A. hero promotions */}
-      <div className="hero-grid">
-        <button className="promo promo-blue" onClick={bookPlumber}>
-          <span className="promo-copy"><b>{t('Plumber at your door, fast', 'प्लंबर आपके दरवाज़े पर, तुरंत')}</b><em>{t('Leakage fixed today', 'लीकेज आज ही ठीक')}<i aria-hidden="true">•</i>{t('Verified', 'वेरिफाइड')}<i aria-hidden="true">•</i>{t('Trusted', 'भरोसेमंद')}</em><span className="promo-cta">{t('Book Plumber', 'प्लंबर बुक करें')}<ArrowRight size={16} aria-hidden="true" /></span></span>
-          <span className="promo-art" aria-hidden="true"><HeroArt src="/service-icons/plumber.webp" fallback={<Wrench size={44} />} /></span>
-        </button>
-        <button className="promo promo-orange" onClick={() => go('/emergency')}>
-          <span className="promo-copy"><b>{t('Need urgent help?', 'तुरंत मदद चाहिए?')}</b><em>{t('Send an emergency request to nearby Dialoo Partners', 'पास के Dialoo पार्टनर को इमरजेंसी रिक्वेस्ट भेजें')}</em><span className="promo-cta">{t('Get help', 'मदद पाएँ')}<ArrowRight size={16} aria-hidden="true" /></span></span>
-          <span className="promo-art" aria-hidden="true"><HeroArt src="/service-icons/locksmith.webp" fallback={<Siren size={44} />} /></span>
-        </button>
-      </div>
-
-      {extraBanners.length > 0 && (
-        <div className="quick-grid" ref={bannerRail}>
-          {extraBanners.map((b) => (
-            <button key={b.id} className="quick-card" onClick={() => bannerClick(b)} title={b.cta_label || undefined}>
-              <span className="quick-ico">{promoIcon(b)}</span>
-              <span className="quick-copy"><b>{b.title}</b><em>{b.subtitle}</em></span>
-              <ChevronRight className="quick-go" size={20} aria-hidden="true" />
-            </button>
-          ))}
+      {banners.length > 0 && (
+        <div className="quick-grid" ref={bannerRail} aria-label={t('Offers', 'ऑफ़र')}>
+          {banners.map((banner) => {
+            const settings = banner.presentation;
+            const image = banner.desktop_image_url || banner.mobile_image_url;
+            const title = t(banner.title, settings?.titleHi || banner.title);
+            const subtitle = t(banner.subtitle, settings?.subtitleHi || banner.subtitle);
+            const label = t(banner.cta_label, settings?.ctaHi || banner.cta_label);
+            const imageOnly = settings?.mode === 'IMAGE_ONLY' && image;
+            const Component = settings?.action === 'NONE' ? 'div' : 'button';
+            return (
+              <Component key={banner.id} className={`quick-card banner-card ${image ? 'with-artwork' : ''}`}
+                aria-label={title} onClick={Component === 'button' ? () => bannerClick(banner) : undefined}
+                style={{ backgroundColor: settings?.background, color: settings?.textColor }}>
+                {image && <picture>
+                  {banner.mobile_image_url && <source media="(max-width: 600px)" srcSet={banner.mobile_image_url} />}
+                  <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                </picture>}
+                {!imageOnly && <span className="quick-copy banner-copy">
+                  <b>{title}</b>
+                  {subtitle && <em>{subtitle}</em>}
+                  {label && <span className="banner-label" style={{ backgroundColor: settings?.buttonColor }}>{label}</span>}
+                </span>}
+                {!image && <span className="quick-ico">{promoIcon(banner)}</span>}
+              </Component>
+            );
+          })}
         </div>
       )}
 
@@ -152,7 +188,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
 
       {/* F. offers */}
       {coupons.length > 0 && (
-        <section>
+        <section id="home-offers">
           <div className="sec-head"><h2><TicketPercent className="sec-ico" size={20} aria-hidden="true" />{t('Offers for You', 'आपके लिए ऑफर')}</h2></div>
           <Rail>
             {coupons.map((c) => (

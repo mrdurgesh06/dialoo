@@ -1,3 +1,4 @@
+import { ProviderAvatar } from '../../shared/parts.jsx';
 import React from 'react';
 import { Link2Off, MapPinned, MessageCircle, Phone, ShieldCheck, Star, WifiOff } from 'lucide-react';
 import { useT } from '../../shared/ui.jsx';
@@ -66,7 +67,7 @@ export default function LiveTrack({ booking, onChat, onJourneyChange }) {
       </div>
 
       <div className="trk-partner">
-        <span className="trk-avatar" aria-hidden="true">{partner?.avatarEmoji || (name || 'D')[0]}</span>
+        <ProviderAvatar p={partner ? { ...partner, avatar_index: b.avatar_index } : b} className="trk-avatar" size={42} fallback={partner?.avatarEmoji || (name || 'D')[0]} />
         <div className="trk-pname">
           <b>{name}</b>
           <span>{partner?.verified && <><ShieldCheck size={13} aria-hidden="true" /> {t('Verified', 'वेरिफ़ाइड')} · </>}{partner && Number(partner.rating) > 0 && <><Star size={12} fill="currentColor" aria-hidden="true" /> {Number(partner.rating).toFixed(1)}</>}</span>

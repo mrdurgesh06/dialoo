@@ -43,34 +43,54 @@ async function refreshSession() {
   if (!getRefreshToken()) return false;
   if (!refreshing) {
     refreshing = fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: getRefreshToken() }) })
-      .then(async (r) => { if (!r.ok) throw new Error('refresh failed'); setSession(await r.json()); return true; })
-      .catch(() => { setSession(null); clearAuthCache(); return false; })
+      .then(async (r) => {
+        if ([400, 401, 403].includes(r.status)) {
+          setSession(null);
+          clearAuthCache();
+          return false;
+        }
+        if (!r.ok) return false;
+        const session = await r.json();
+        if (!session?.token || !session?.refreshToken) return false;
+        setSession(session);
+        return true;
+      })
+      .catch(() => false)
       .finally(() => { refreshing = null; });
   }
   return refreshing;
 }
 
-async function send(path, { method, body, auth, admin }) {
-  const headers = { 'Content-Type': 'application/json' };
+async function send(path, { method, body, auth, admin, signal }) {
+  const multipart = body instanceof FormData;
+  const headers = multipart ? {} : { 'Content-Type': 'application/json' };
   const token = admin ? adminSession.get() : auth ? getToken() : null;
   if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(`${API_BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return fetch(`${API_BASE}${path}`, { method, headers, signal, body: multipart || body === undefined ? body : JSON.stringify(body) });
 }
 
-export async function api(path, { method = 'GET', body, auth = true, admin = false } = {}) {
+export async function api(path, { method = 'GET', body, auth = true, admin = false, signal, cache = true } = {}) {
   let response;
   // live locations, saved addresses (house no. + phone), the confirmed service location and geo lookups are never written to the offline cache (privacy)
-  const cacheable = method === 'GET' && !admin && !path.includes('/tracking') && !/\/(me\/addresses|me\/service-location|geo\/|serviceability)/.test(path);
+  const cacheable = cache && method === 'GET' && !admin && !/^\/profile(?:\/|$)/.test(path) && !path.includes('/tracking') && !/^\/(providers|partners\/nearby|bookings|search\/suggest)(?:$|[/?])/.test(path) && !/\/(me\/addresses|me\/service-location|geo\/|serviceability)/.test(path);
   const key = cacheable ? ckey(path, auth) : null;
-  try { response = await send(path, { method, body, auth, admin }); }
-  catch {
+  try { response = await send(path, { method, body, auth, admin, signal }); }
+  catch (error) {
+    if (signal?.aborted) throw error;
     const hit = cacheable ? cacheGet(key) : null;
     if (hit) { markOffline(); return hit.data; }
     const e = new Error(method === 'GET' ? 'No internet connection. Please connect and try again.' : 'You are offline. Please connect to the internet and try again.'); e.network = true; throw e;
   }
-  if (response.status === 401 && auth && !admin && (await refreshSession())) response = await send(path, { method, body, auth, admin });
+  if (response.status === 401 && auth && !admin && (await refreshSession())) response = await send(path, { method, body, auth, admin, signal });
   const data = await response.json().catch(() => ({ error: 'Unexpected server response' }));
-  if (response.ok) { markOnline(); if (cacheable) cachePut(key, data); }
+  if (response.ok) {
+    markOnline();
+    if (cacheable) {
+      if (/(?:^|,)\s*no-store(?:\s*,|$)/i.test(response.headers?.get('Cache-Control') || '')) {
+        try { localStorage.removeItem(key); } catch { /* storage may be unavailable */ }
+      } else cachePut(key, data);
+    }
+  }
   if (!response.ok) {
     if (response.status === 401 && admin) { adminSession.set(null); window.dispatchEvent(new Event('dialoo-admin-expired')); }
     const e = new Error(data.error || `Request failed (${response.status})`);
@@ -91,6 +111,63 @@ async function otpConfig() {
 }
 
 export { otpConfig as getOtpConfig };
+
+function uploadForm(file) {
+  const body = new FormData();
+  body.append('file', file);
+  return body;
+}
+
+export const featureMediaApi = {
+  config: (purpose) => api(`/media-drafts/${purpose}`, { cache: false }),
+  upload: (purpose, file, signal) => api(`/media-drafts/${purpose}`, { method: 'POST', body: uploadForm(file), signal }),
+  discard: (purpose, id) => api(`/media-drafts/${purpose}/${id}`, { method: 'DELETE' }),
+};
+
+export const scheduleApi = {
+  mine: () => api('/provider/schedule', { cache: false }),
+  save: (days) => api('/provider/schedule', { method: 'PUT', body: { days } }),
+  published: (id) => api(`/providers/${id}/schedule`, { auth: false }),
+};
+
+export const portfolioApi = {
+  publicList: (provider) => api(`/providers/${provider}/portfolio`, { auth: false, cache: false }),
+  mine: () => api('/provider/portfolio', { cache: false }),
+  save: (id, body) => api(id ? `/provider/portfolio/${id}` : '/provider/portfolio', { method: id ? 'PUT' : 'POST', body }),
+  remove: (id) => api(`/provider/portfolio/${id}`, { method: 'DELETE' }),
+};
+
+export const reviewMediaApi = {
+  mine: (booking) => api(`/bookings/${booking}/my-review`, { cache: false }),
+  edit: (id, body) => api(`/reviews/${id}`, { method: 'PUT', body }),
+  assigned: (page) => api(`/provider/reviews${qs({ page })}`, { cache: false }),
+  reply: (id, response) => api(`/reviews/${id}/reply`, { method: 'POST', body: { response } }),
+};
+
+export const complaintApi = {
+  attach: (id, drafts) => api(`/complaints/${id}/evidence`, { method: 'POST', body: { drafts } }),
+  list: (bookingId) => api(`/bookings/${bookingId}/complaints`, { cache: false }),
+  create: (bookingId, body) => api(`/bookings/${bookingId}/complaints`, { method: 'POST', body }),
+  detail: (id) => api(`/complaints/${id}`, { cache: false }),
+  reply: (id, note) => api(`/complaints/${id}/messages`, { method: 'POST', body: { note } }),
+};
+
+async function saveAppearance(path, method, body) {
+  const appearance = await api(path, { method, body, cache: false });
+  clearAuthCache();
+  return appearance;
+}
+
+export const profileApi = {
+  requestMobileChange: (mobile) => api('/profile/mobile-change/request', { method: 'POST', body: { mobile } }),
+  verifyMobileChange: (body) => api('/profile/mobile-change/verify', { method: 'POST', body }),
+  publishPhoto: (published) => saveAppearance('/profile/appearance/visibility', 'PUT', { published }),
+  appearance: () => api('/profile/appearance', { cache: false }),
+  avatars: () => api('/profile/avatars', { cache: false }),
+  chooseAvatar: (avatarId) => saveAppearance('/profile/appearance/avatar', 'PUT', { avatarId }),
+  uploadPhoto: (file) => saveAppearance('/profile/appearance/photo', 'PUT', uploadForm(file)),
+  removePhoto: () => saveAppearance('/profile/appearance/photo', 'DELETE'),
+};
 
 export const authApi = {
   register: (body) => api('/auth/register', { method: 'POST', body, auth: false }),
@@ -118,7 +195,7 @@ export const catalogApi = {
   categories: () => api('/categories', { auth: false }),
   services: (slug) => api(`/categories/${slug}/services`, { auth: false }),
   cities: () => api('/cities', { auth: false }),
-  banners: () => api('/banners', { auth: false }),
+  banners: () => api('/banners?platform=WEB', { auth: false, cache: false }),
   coupons: () => api('/coupons/available', { auth: false }),
   suggest: (q) => api(`/search/suggest${qs({ q })}`, { auth: false }),
   providers: (p) => api(`/providers${qs(p)}`, { auth: false }),
@@ -135,6 +212,14 @@ export const geoApi = {
 
 export const customerApi = {
   preview: (body) => api('/checkout/preview', { method: 'POST', body }),
+  bookingPhotoConfig: () => api('/me/booking-photo-drafts/config', { cache: false }),
+  uploadBookingPhoto: (file, signal) => {
+    const body = new FormData();
+    body.append('file', file);
+    return api('/me/booking-photo-drafts', { method: 'POST', body, signal });
+  },
+  discardBookingPhoto: (id) => api(`/me/booking-photo-drafts/${id}`, { method: 'DELETE' }),
+  bookingPhotos: (id, options) => api(`/bookings/${id}/photos`, { cache: false, ...options }),
   book: (body) => api('/bookings', { method: 'POST', body }),
   bookings: () => api('/bookings'),
   booking: (id) => api(`/bookings/${id}`),
@@ -183,6 +268,12 @@ export const providerApi = {
   setAvailability: (availableNow) => api('/provider/availability', { method: 'PATCH', body: { availableNow } }),
   subscription: () => api('/provider/subscription'),
   choosePlan: (planId) => api('/provider/subscription', { method: 'POST', body: { planId } }),
+  workPhotoConfig: () => api('/provider/work-photos/config', { cache: false }),
+  uploadWorkPhoto: (id, purpose, file) => {
+    const body = new FormData();
+    body.append('file', file);
+    return api(`/provider/bookings/${id}/work-photos/${purpose}`, { method: 'POST', body });
+  },
   paymentReceived: (id) => api(`/bookings/${id}/payment-received`, { method: 'POST' }),
   sendPresence: (body) => api('/provider/location', { method: 'POST', body }),
   presenceStatus: () => api('/provider/location/status'),
@@ -191,6 +282,30 @@ export const providerApi = {
 /* ---------- admin (own token, own notification feed) ---------- */
 const A = (path, opts = {}) => api(`/admin${path}`, { ...opts, admin: true });
 export const adminApi = {
+  mediaLibrary: (filter) => A(`/media-library${qs(filter)}`),
+  retireMediaOrphan: (kind, id) => A(`/media-library/orphans/${kind === 'ORPHAN' ? '' : `${kind}/`}${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setMediaVisibility: (kind, id, active) => A(`/media-library/${kind}/${id}/visibility`, { method: 'PUT', body: { active } }),
+  editMediaMetadata: (kind, id, body) => A(`/media-library/${kind}/${encodeURIComponent(id)}/metadata`, { method: 'PUT', body }),
+  replacePortfolioMedia: (id, file) => A(`/media-library/portfolio/${encodeURIComponent(id)}/file`, { method: 'PUT', body: uploadForm(file) }),
+  setCatalogMediaHold: (ids, hold) => A('/media-library/catalog-retention', { method: 'PUT', body: { ids, hold } }),
+  setComplaintEvidenceHold: (ids, hold) => A('/media-library/complaint-retention', { method: 'PUT', body: { ids, hold } }),
+  portfolio: (filter) => A(`/portfolio${qs(filter)}`),
+  moderatePortfolio: (id, moderation) => A(`/portfolio/${id}`, { method: 'PUT', body: { moderation } }),
+  reviews: (filter) => A(`/reviews${qs(filter)}`),
+  moderateReview: (id, status) => A(`/reviews/${id}`, { method: 'PUT', body: { status } }),
+  complaints: (filter) => A(`/complaints${qs(filter)}`),
+  complaint: (id) => A(`/complaints/${id}`),
+  updateComplaint: (id, body) => A(`/complaints/${id}`, { method: 'PUT', body }),
+  replyComplaint: (id, body) => A(`/complaints/${id}/messages`, { method: 'POST', body }),
+  avatars: () => A('/avatars'),
+  createAvatar: (avatar, file) => {
+    const body = uploadForm(file);
+    body.append('avatar', new Blob([JSON.stringify(avatar)], { type: 'application/json' }));
+    return A('/avatars', { method: 'POST', body });
+  },
+  editAvatar: (id, body) => A(`/avatars/${id}`, { method: 'PUT', body }),
+  replaceAvatar: (id, file) => A(`/avatars/${id}/image`, { method: 'PUT', body: uploadForm(file) }),
+
   trackingSummary: () => A('/tracking/summary'),
   trackingSessions: (p = {}) => A(`/tracking/sessions${qs(p)}`),
   trackingPartners: (p = {}) => A(`/tracking/partners${qs(p)}`),
@@ -207,6 +322,7 @@ export const adminApi = {
   dashboard: () => A('/dashboard'),
   bookings: (p) => A(`/bookings${qs(p)}`),
   booking: (id) => A(`/bookings/${id}`),
+  bookingPhotos: (id, options) => A(`/bookings/${id}/photos`, options),
   cancelBooking: (id, reason) => A(`/bookings/${id}/cancel`, { method: 'POST', body: { reason } }),
   providers: (p) => A(`/providers${qs(p)}`),
   providerStatus: (id, status, note) => A(`/providers/${id}/status`, { method: 'PATCH', body: { status, note } }),
@@ -231,6 +347,12 @@ export const adminApi = {
   saveService: (id, body) => (id ? A(`/services/${id}`, { method: 'PUT', body }) : A('/services', { method: 'POST', body })),
   banners: () => A('/banners'),
   saveBanner: (id, body) => (id ? A(`/banners/${id}`, { method: 'PUT', body }) : A('/banners', { method: 'POST', body })),
+  uploadBannerImage: (id, variant, file) => {
+    const body = new FormData();
+    body.append('file', file);
+    return A(`/banners/${id}/images/${variant}`, { method: 'PUT', body });
+  },
+  removeBannerImage: (id, variant) => A(`/banners/${id}/images/${variant}`, { method: 'DELETE' }),
   deleteBanner: (id) => A(`/banners/${id}`, { method: 'DELETE' }),
   coupons: () => A('/coupons'),
   addCoupon: (body) => A('/coupons', { method: 'POST', body }),

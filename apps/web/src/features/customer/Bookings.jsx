@@ -1,3 +1,4 @@
+import { ProviderAvatar } from '../../shared/parts.jsx';
 import React, { useState } from 'react';
 import { customerApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
@@ -7,7 +8,7 @@ import { CategoryIcon } from '../../shared/icons.jsx';
 
 export const ACTIVE = ['REQUESTED', 'ACCEPTED', 'ON_THE_WAY', 'IN_PROGRESS'];
 
-export default function Bookings() {
+export default function Bookings({ onRebook }) {
   const t = useT(); const [rows, setRows] = useState(null); const [tab, setTab] = useState('active'); const [err, setErr] = useState('');
   usePolling(() => customerApi.bookings().then(setRows).catch((e) => { setErr(e.message); setRows((r) => r || []); }), 10000);
   if (!rows) return <Spinner />;
@@ -19,11 +20,16 @@ export default function Bookings() {
       {err && <p className="error">{err}</p>}
       {list.length === 0 ? <Empty icon={<ClipboardList size={26} aria-hidden="true" />} title={tab === 'active' ? t('No active bookings', 'कोई चालू बुकिंग नहीं') : t('No past bookings', 'कोई पुरानी बुकिंग नहीं')} action={<button className="btn primary" onClick={() => go('/browse')}>{t('Book a service', 'सर्विस बुक करें')}</button>} /> : (
         <div className="list">{list.map((b) => (
-          <button key={b.id} className="bk" onClick={() => go(`/booking/${b.id}`)}>
-            <div className="avatar"><CategoryIcon name={b.category || b.service_name} size={26} strokeWidth={1.9} /></div>
+          <div key={b.id}>
+          <button className="bk" onClick={() => go(`/booking/${b.id}`)}>
+            <div className="avatar"><ProviderAvatar p={b} size={36} fallback={<CategoryIcon name={b.category || b.service_name} size={26} strokeWidth={1.9} />} /></div>
             <div className="bk-main"><b>{b.business_name}</b><span className="muted">{b.service_name || b.category} · #{b.booking_code}</span><span className="muted small">{dateTime(b.created_at)}</span></div>
             <div className="bk-side"><StatusBadge status={b.status} /><b>{money(b.total_amount)}</b></div>
           </button>
+          {b.status === 'COMPLETED' && b.provider_id && (
+            <button className="btn outline sm" onClick={() => onRebook(b)}>{t('Book again', 'फिर बुक करें')}</button>
+          )}
+          </div>
         ))}</div>
       )}
     </div>

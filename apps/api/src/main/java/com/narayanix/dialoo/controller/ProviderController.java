@@ -18,7 +18,9 @@ public class ProviderController {
   public record Apply(@NotBlank @Size(max = 160) String businessName, @NotNull Long categoryId, @Size(max = 1000) String description,
       @NotBlank @Size(max = 500) String address, @NotBlank @Size(max = 100) String city, @NotNull @DecimalMin("0.0") BigDecimal priceFrom,
       @Min(0) @Max(70) int yearsExperience, List<Long> serviceIds, Boolean emergencyAvailable, @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude) {}
-  public record ProfileUpdate(@Size(max = 1000) String description, @DecimalMin("0.0") BigDecimal priceFrom, @Size(max = 500) String address, Boolean emergencyAvailable) {}
+  public record ProfileUpdate(@Size(max = 1000) String description, @DecimalMin("0.0") BigDecimal priceFrom, @Size(max = 500) String address, Boolean emergencyAvailable, @Min(0) @Max(7) Integer avatarIndex,
+      @Size(min = 2, max = 160) String businessName, @Min(0) @Max(80) Integer yearsExperience,
+      @DecimalMin("0.5") @DecimalMax("100") BigDecimal serviceRadiusKm, @Size(max = 300) String businessHours) {}
   public record PlanChoice(@NotNull Long planId) {}
 
   private final JdbcTemplate db; private final CurrentUser me; private final Sql sql; private final NotificationService notify; private final com.narayanix.dialoo.tracking.TrackingSessionService tracking;
@@ -50,8 +52,12 @@ public class ProviderController {
   }
 
   @PatchMapping("/provider/me") public Map<String, Object> update(@Valid @RequestBody ProfileUpdate r, Authentication a) {
-    int n = db.update("UPDATE providers SET description=COALESCE(?,description), price_from=COALESCE(?,price_from), address=COALESCE(?,address), emergency_available=COALESCE(?,emergency_available), version=version+1 WHERE user_id=?",
-      r.description(), r.priceFrom(), r.address(), r.emergencyAvailable(), me.id(a));
+    if (r.businessName() != null && r.businessName().trim().length() < 2) {
+      throw new IllegalArgumentException("Enter a business name with at least two characters.");
+    }
+    int n = db.update("UPDATE providers SET description=COALESCE(?,description), price_from=COALESCE(?,price_from), address=COALESCE(?,address), emergency_available=COALESCE(?,emergency_available), avatar_index=COALESCE(?,avatar_index), business_name=COALESCE(?,business_name), years_experience=COALESCE(?,years_experience), service_radius_km=COALESCE(?,service_radius_km), business_hours=COALESCE(?,business_hours), version=version+1 WHERE user_id=?",
+      r.description(), r.priceFrom(), r.address(), r.emergencyAvailable(), r.avatarIndex(), r.businessName() == null ? null : r.businessName().trim(),
+      r.yearsExperience(), r.serviceRadiusKm(), r.businessHours(), me.id(a));
     if (n == 0) throw new IllegalArgumentException("Provider profile not found");
     return mine(a);
   }

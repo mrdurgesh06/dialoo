@@ -1,10 +1,15 @@
 package com.narayanix.dialoo.controller;
 
+import com.narayanix.dialoo.media.BannerMedia;
+import com.narayanix.dialoo.media.ProfileMediaService;
+import com.narayanix.dialoo.media.BannerPresentation;
 import com.narayanix.dialoo.service.*;
+import org.springframework.web.multipart.MultipartFile;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -22,10 +27,18 @@ public class AdminController {
   public record EnabledReq(@NotNull Boolean enabled) {}
   public record RoleReq(@NotBlank @Pattern(regexp = "CUSTOMER|PROVIDER|SUPPORT|ADMIN|SUPER_ADMIN") String role) {}
   public record CategoryReq(@NotBlank @Size(max = 100) String name, @Size(max = 20) String icon, @Size(max = 255) String description, Integer displayOrder, Boolean featured, Boolean active,
-      @Min(5) @Max(1440) Integer etaMinutes, @DecimalMin("0.0") BigDecimal baseVisitFee) {}
-  public record ServiceReq(@NotNull Long categoryId, @NotBlank @Size(max = 140) String name, @DecimalMin("0.0") BigDecimal basePrice, @Min(5) Integer durationMinutes, Boolean active) {}
+      @Min(5) @Max(1440) Integer etaMinutes, @DecimalMin("0.0") BigDecimal baseVisitFee, Boolean beforePhotoRequired, Boolean afterPhotoRequired) {}
+  public record ServiceReq(@NotNull Long categoryId, @NotBlank @Size(max = 140) String name, @DecimalMin("0.0") BigDecimal basePrice, @Min(5) Integer durationMinutes, Boolean active,
+      @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String beforePhotoPolicy,
+      @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String afterPhotoPolicy) {}
   public record BannerReq(@NotBlank @Size(max = 120) String title, @Size(max = 200) String subtitle, @Size(max = 8) String emoji, @Size(max = 80) String gradient, @Size(max = 40) String ctaLabel,
-      @Size(max = 120) String targetCategorySlug, @Size(max = 30) String couponCode, Integer displayOrder, Boolean active) {}
+      @Size(max = 120) String targetCategorySlug, @Size(max = 30) String couponCode, Integer displayOrder, Boolean active,
+      LocalDateTime startsAt, LocalDateTime endsAt, Boolean updateSchedule, @Valid BannerPresentation presentation) {
+    @AssertTrue(message = "Banner end time must be after the start time")
+    public boolean isScheduleValid() {
+      return startsAt == null || endsAt == null || endsAt.isAfter(startsAt);
+    }
+  }
   public record CouponReq(@NotBlank @Pattern(regexp = "[A-Za-z0-9]{3,30}") String code, @Size(max = 200) String description, @Pattern(regexp = "FLAT|PERCENT") String discountType,
       @NotNull @DecimalMin("0.01") BigDecimal discountValue, BigDecimal maxDiscount, BigDecimal minOrder, Boolean firstBookingOnly, Integer usageLimit, Integer perUserLimit, Integer validDays, Boolean active) {}
   public record BroadcastReq(@NotBlank @Size(max = 160) String title, @NotBlank @Size(max = 500) String body, @Pattern(regexp = "ALL|CUSTOMERS|PROVIDERS|ADMINS") String audience) {}
@@ -36,8 +49,12 @@ public class AdminController {
   private final JdbcTemplate db; private final CurrentUser me; private final PermissionService perm; private final AuditService audit;
   private final NotificationService notify; private final BookingService bookings; private final Sql sql; private final TokenService tokens;
   private final org.springframework.security.crypto.password.PasswordEncoder encoder;
+  private final BannerMedia bannerMedia;
+  private final ProfileMediaService profiles;
 
-  public AdminController(JdbcTemplate db, CurrentUser me, PermissionService perm, AuditService audit, NotificationService notify, BookingService bookings, Sql sql, TokenService tokens, org.springframework.security.crypto.password.PasswordEncoder encoder) {
+  public AdminController(JdbcTemplate db, CurrentUser me, PermissionService perm, AuditService audit, NotificationService notify, BookingService bookings, Sql sql, TokenService tokens, org.springframework.security.crypto.password.PasswordEncoder encoder, BannerMedia bannerMedia, ProfileMediaService profiles) {
+    this.bannerMedia = bannerMedia;
+    this.profiles = profiles;
     this.encoder = encoder; this.db = db; this.me = me; this.perm = perm; this.audit = audit; this.notify = notify; this.bookings = bookings; this.sql = sql; this.tokens = tokens;
   }
 
@@ -94,6 +111,7 @@ public class AdminController {
     long uid = me.id(a);
     Map<String, Object> out = bookings.transition(id, uid, me.role(a), "CANCELLED", "Cancelled by Dialoo support: " + r.reason().trim(), null, null);
     audit.log(uid, "BOOKING_ADMIN_CANCEL", "BOOKING", String.valueOf(id), r.reason(), req.getRemoteAddr());
+    out.remove("start_code");
     return out;
   }
 
@@ -107,8 +125,9 @@ public class AdminController {
     String from = " FROM providers p JOIN users u ON u.id=p.user_id JOIN categories c ON c.id=p.category_id" + w;
     Long total = db.queryForObject("SELECT COUNT(*)" + from, Long.class, args.toArray());
     int s = size(size), pg = Math.max(page, 0); args.add(s); args.add(pg * s);
-    return Map.of("items", db.queryForList("SELECT p.id,p.public_id,p.business_name,p.description,p.address,p.city,p.status,p.verified,p.verification_level,p.available_now,p.average_rating,p.review_count,p.completed_jobs_count,p.years_experience,p.price_from,p.created_at,u.full_name,u.phone,c.name AS category" + from + " ORDER BY FIELD(p.status,'PENDING','APPROVED','SUSPENDED','REJECTED'), p.created_at DESC LIMIT ? OFFSET ?", args.toArray()),
-      "total", total == null ? 0 : total, "page", pg, "size", s);
+    var items = db.queryForList("SELECT p.id,p.public_id,p.business_name,p.avatar_index,p.description,p.address,p.city,p.status,p.verified,p.verification_level,p.available_now,p.average_rating,p.review_count,p.completed_jobs_count,p.years_experience,p.price_from,p.created_at,u.full_name,u.phone,c.name AS category" + from + " ORDER BY FIELD(p.status,'PENDING','APPROVED','SUSPENDED','REJECTED'), p.created_at DESC LIMIT ? OFFSET ?", args.toArray());
+    profiles.addPartnerArtwork(items, "id", "photo_url");
+    return Map.of("items", items, "total", total == null ? 0 : total, "page", pg, "size", s);
   }
 
   @PatchMapping("/providers/{id}/status") public Map<String, Object> providerStatus(@PathVariable long id, @Valid @RequestBody ProviderDecision r, Authentication a, HttpServletRequest req) {
@@ -220,16 +239,16 @@ public class AdminController {
   @PostMapping("/categories") public Map<String, Object> addCategory(@Valid @RequestBody CategoryReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
     String slug = r.name().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-    long id = sql.insert("INSERT INTO categories(name,slug,icon,description,display_order,is_featured,active,eta_minutes,base_visit_fee) VALUES(?,?,?,?,?,?,?,?,?)",
+    long id = sql.insert("INSERT INTO categories(name,slug,icon,description,display_order,is_featured,active,eta_minutes,base_visit_fee,before_photo_required,after_photo_required) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       r.name().trim(), slug, r.icon(), r.description(), r.displayOrder() == null ? 100 : r.displayOrder(), Boolean.TRUE.equals(r.featured()), r.active() == null || r.active(),
-      r.etaMinutes() == null ? 45 : r.etaMinutes(), r.baseVisitFee() == null ? new BigDecimal("49") : r.baseVisitFee());
+      r.etaMinutes() == null ? 45 : r.etaMinutes(), r.baseVisitFee() == null ? new BigDecimal("49") : r.baseVisitFee(), Boolean.TRUE.equals(r.beforePhotoRequired()), Boolean.TRUE.equals(r.afterPhotoRequired()));
     audit.log(me.id(a), "CATEGORY_CREATED", "CATEGORY", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id, "slug", slug);
   }
   @PutMapping("/categories/{id}") public Map<String, Object> updateCategory(@PathVariable long id, @Valid @RequestBody CategoryReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE categories SET name=?,icon=?,description=?,display_order=COALESCE(?,display_order),is_featured=COALESCE(?,is_featured),active=COALESCE(?,active),eta_minutes=COALESCE(?,eta_minutes),base_visit_fee=COALESCE(?,base_visit_fee),updated_at=UTC_TIMESTAMP() WHERE id=?",
-      r.name().trim(), r.icon(), r.description(), r.displayOrder(), r.featured(), r.active(), r.etaMinutes(), r.baseVisitFee(), id);
+    int n = db.update("UPDATE categories SET name=?,icon=?,description=?,display_order=COALESCE(?,display_order),is_featured=COALESCE(?,is_featured),active=COALESCE(?,active),eta_minutes=COALESCE(?,eta_minutes),base_visit_fee=COALESCE(?,base_visit_fee),before_photo_required=COALESCE(?,before_photo_required),after_photo_required=COALESCE(?,after_photo_required),updated_at=UTC_TIMESTAMP() WHERE id=?",
+      r.name().trim(), r.icon(), r.description(), r.displayOrder(), r.featured(), r.active(), r.etaMinutes(), r.baseVisitFee(), r.beforePhotoRequired(), r.afterPhotoRequired(), id);
     if (n == 0) throw new IllegalArgumentException("Category not found");
     audit.log(me.id(a), "CATEGORY_UPDATED", "CATEGORY", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);
@@ -242,42 +261,69 @@ public class AdminController {
   @PostMapping("/services") public Map<String, Object> addService(@Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
     String slug = r.name().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-    long id = sql.insert("INSERT INTO services(category_id,name,slug,base_price,duration_minutes,is_active) VALUES(?,?,?,?,?,?)", r.categoryId(), r.name().trim(), slug,
-      r.basePrice() == null ? BigDecimal.ZERO : r.basePrice(), r.durationMinutes() == null ? 60 : r.durationMinutes(), r.active() == null || r.active());
+    long id = sql.insert("INSERT INTO services(category_id,name,slug,base_price,duration_minutes,is_active,before_photo_policy,after_photo_policy) VALUES(?,?,?,?,?,?,?,?)", r.categoryId(), r.name().trim(), slug,
+      r.basePrice() == null ? BigDecimal.ZERO : r.basePrice(), r.durationMinutes() == null ? 60 : r.durationMinutes(), r.active() == null || r.active(),
+      r.beforePhotoPolicy() == null ? "INHERIT" : r.beforePhotoPolicy(), r.afterPhotoPolicy() == null ? "INHERIT" : r.afterPhotoPolicy());
     audit.log(me.id(a), "SERVICE_CREATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);
   }
   @PutMapping("/services/{id}") public Map<String, Object> updateService(@PathVariable long id, @Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE services SET name=?,base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active) WHERE id=?", r.name().trim(), r.basePrice(), r.durationMinutes(), r.active(), id);
+    int n = db.update("UPDATE services SET name=?,base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active),before_photo_policy=COALESCE(?,before_photo_policy),after_photo_policy=COALESCE(?,after_photo_policy) WHERE id=?",
+      r.name().trim(), r.basePrice(), r.durationMinutes(), r.active(), r.beforePhotoPolicy(), r.afterPhotoPolicy(), id);
     if (n == 0) throw new IllegalArgumentException("Service not found");
     audit.log(me.id(a), "SERVICE_UPDATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);
   }
 
   @GetMapping("/banners") public List<Map<String, Object>> banners(Authentication a) {
-    perm.require(a, "CATALOG_MANAGE"); return db.queryForList("SELECT * FROM banners ORDER BY display_order,id");
+    perm.require(a, "CATALOG_MANAGE"); return db.queryForList("""
+      SELECT id, title, subtitle, emoji, gradient, cta_label, target_category_slug, coupon_code,
+        display_order, is_active, created_at, presentation, mobile_blob_path, desktop_blob_path,
+        DATE_FORMAT(starts_at, '%Y-%m-%dT%H:%i:%s') AS starts_at,
+        DATE_FORMAT(ends_at, '%Y-%m-%dT%H:%i:%s') AS ends_at
+      FROM banners ORDER BY display_order, id
+      """).stream().map(bannerMedia::display).toList();
   }
   @PostMapping("/banners") public Map<String, Object> addBanner(@Valid @RequestBody BannerReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    long id = sql.insert("INSERT INTO banners(title,subtitle,emoji,gradient,cta_label,target_category_slug,coupon_code,display_order,is_active) VALUES(?,?,?,?,?,?,?,?,?)",
-      r.title(), r.subtitle(), r.emoji(), r.gradient() == null ? "#164ecb,#1f68ed" : r.gradient(), r.ctaLabel(), r.targetCategorySlug(), r.couponCode(), r.displayOrder() == null ? 100 : r.displayOrder(), r.active() == null || r.active());
+    long id = sql.insert("INSERT INTO banners(title,subtitle,emoji,gradient,cta_label,target_category_slug,coupon_code,display_order,is_active,starts_at,ends_at,presentation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      r.title(), r.subtitle(), r.emoji(), r.gradient() == null ? "#164ecb,#1f68ed" : r.gradient(), r.ctaLabel(), r.targetCategorySlug(), r.couponCode(), r.displayOrder() == null ? 100 : r.displayOrder(), r.active() == null || r.active(), r.startsAt(), r.endsAt(), bannerMedia.encode(r.presentation()));
     audit.log(me.id(a), "BANNER_CREATED", "BANNER", String.valueOf(id), r.title(), req.getRemoteAddr());
     return Map.of("id", id);
   }
   @PutMapping("/banners/{id}") public Map<String, Object> updateBanner(@PathVariable long id, @Valid @RequestBody BannerReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE banners SET title=?,subtitle=?,emoji=?,gradient=COALESCE(?,gradient),cta_label=?,target_category_slug=?,coupon_code=?,display_order=COALESCE(?,display_order),is_active=COALESCE(?,is_active) WHERE id=?",
-      r.title(), r.subtitle(), r.emoji(), r.gradient(), r.ctaLabel(), r.targetCategorySlug(), r.couponCode(), r.displayOrder(), r.active(), id);
+    int n = db.update("UPDATE banners SET title=?,subtitle=?,emoji=?,gradient=COALESCE(?,gradient),cta_label=?,target_category_slug=?,coupon_code=?,display_order=COALESCE(?,display_order),is_active=COALESCE(?,is_active), starts_at=CASE WHEN ? THEN ? ELSE starts_at END, ends_at=CASE WHEN ? THEN ? ELSE ends_at END, presentation=COALESCE(?, presentation) WHERE id=?",
+      r.title(), r.subtitle(), r.emoji(), r.gradient(), r.ctaLabel(), r.targetCategorySlug(), r.couponCode(), r.displayOrder(), r.active(), Boolean.TRUE.equals(r.updateSchedule()), r.startsAt(),
+      Boolean.TRUE.equals(r.updateSchedule()), r.endsAt(), bannerMedia.encode(r.presentation()), id);
     if (n == 0) throw new IllegalArgumentException("Banner not found");
     audit.log(me.id(a), "BANNER_UPDATED", "BANNER", String.valueOf(id), r.title(), req.getRemoteAddr());
     return Map.of("id", id);
   }
   @DeleteMapping("/banners/{id}") public Map<String, Object> deleteBanner(@PathVariable long id, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    db.update("DELETE FROM banners WHERE id=?", id);
+    bannerMedia.deleteBanner(id);
     audit.log(me.id(a), "BANNER_DELETED", "BANNER", String.valueOf(id), null, req.getRemoteAddr());
     return Map.of("deleted", true);
+  }
+
+  @PutMapping(value = "/banners/{id}/images/{variant}", consumes = "multipart/form-data")
+  public Map<String, Boolean> uploadBannerImage(@PathVariable long id, @PathVariable String variant,
+      @RequestParam("file") MultipartFile file, Authentication a, HttpServletRequest req) {
+    perm.require(a, "CATALOG_MANAGE");
+    bannerMedia.replaceImage(id, variant, file);
+    audit.log(me.id(a), "BANNER_IMAGE_UPDATED", "BANNER", String.valueOf(id), variant, req.getRemoteAddr());
+    return Map.of("updated", true);
+  }
+
+  @DeleteMapping("/banners/{id}/images/{variant}")
+  public Map<String, Boolean> removeBannerImage(@PathVariable long id, @PathVariable String variant,
+      Authentication a, HttpServletRequest req) {
+    perm.require(a, "CATALOG_MANAGE");
+    bannerMedia.removeImage(id, variant);
+    audit.log(me.id(a), "BANNER_IMAGE_REMOVED", "BANNER", String.valueOf(id), variant, req.getRemoteAddr());
+    return Map.of("removed", true);
   }
 
   // ---------------- Coupons ----------------
@@ -353,6 +399,12 @@ public class AdminController {
     perm.require(a, "SETTINGS_MANAGE");
     var cur = db.queryForList("SELECT value_type FROM system_settings WHERE setting_key=?", String.class, key);
     if (cur.isEmpty()) throw new IllegalArgumentException("Unknown setting");
+    if ("CLOSED_COMPLAINT_EVIDENCE_DAYS".equals(key)) {
+      String days = r.value().trim();
+      if (!days.matches("[0-9]{1,4}") || Integer.parseInt(days) > 3650) {
+        throw new IllegalArgumentException("Complaint evidence retention must be a whole number from 0 to 3650.");
+      }
+    }
     if ("NUMBER".equals(cur.get(0))) { try { new BigDecimal(r.value().trim()); } catch (NumberFormatException e) { throw new IllegalArgumentException("This setting must be a number."); } }
     db.update("UPDATE system_settings SET setting_value=?, updated_at=UTC_TIMESTAMP() WHERE setting_key=?", r.value().trim(), key);
     audit.log(me.id(a), "SETTING_CHANGED", "SETTING", key, r.value(), req.getRemoteAddr());

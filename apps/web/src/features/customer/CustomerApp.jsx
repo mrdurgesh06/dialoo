@@ -53,10 +53,10 @@ function Gate({ lang, setLang }) {
   if (view === 'loading') return <div className="splash"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>;
   if (view === 'login') return <LoginPage lang={lang} setLang={setLang} onSuccess={(u) => { setUser(u); setView('app'); go(u.actor === 'PROVIDER' ? '/pro' : '/'); toast(t('Welcome to Dialoo!', 'Dialoo में आपका स्वागत है!'), 'ok'); }} onGuest={() => { sessionStorage.setItem('dialoo-guest', '1'); setView('app'); go('/'); }} />;
   if (role.actor === 'PROVIDER') return <RoleContext.Provider value={role}><PartnerShell lang={lang} setLang={setLang} user={user} onLogout={logout} onSwitchToCustomer={() => switchTo('customer')} /></RoleContext.Provider>;
-  return <RoleContext.Provider value={role}><LocationProvider user={user}><ConsumerShell lang={lang} setLang={setLang} user={user} onNeedLogin={needLogin} onLogout={logout} /></LocationProvider></RoleContext.Provider>;
+  return <RoleContext.Provider value={role}><LocationProvider user={user}><ConsumerShell lang={lang} setLang={setLang} user={user} onNeedLogin={needLogin} onLogout={logout} onUserUpdated={setUser} /></LocationProvider></RoleContext.Provider>;
 }
 
-function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout }) {
+function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout, onUserUpdated }) {
   const t = (en, hi) => (lang === 'hi' && hi ? hi : en);
   const toast = useToast(); const route = useRoute();
   const [flags, setFlags] = useState({});
@@ -76,18 +76,31 @@ function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout }) {
   const book = (provider, serviceId) => { if (!user) { toast(t('Please sign in to book', 'बुक करने के लिए साइन इन करें'), 'info'); return needLogin(); } setTarget({ provider, serviceId }); };
 
   const [p0, p1] = route.path;
+  const rebook = async (booking) => {
+    try {
+      const provider = await catalogApi.provider(booking.provider_id);
+      const serviceId = provider.services?.find((service) => String(service.id) === String(booking.service_id))?.id;
+      if (booking.service_id && !serviceId) {
+        toast(t('Choose a currently available service.', 'अभी उपलब्ध सर्विस चुनें।'), 'info');
+      }
+      book(provider, serviceId);
+    } catch (error) {
+      toast(error.message, 'err');
+    }
+  };
+
   let page;
   if (!p0) page = <Home city={city} user={user} favs={favs} onFav={toggleFav} onBook={book} flags={flags} userPos={servicePos} />;
   else if (p0 === 'browse') page = <Browse query={route.query} city={city} favs={favs} onFav={toggleFav} onBook={book} userPos={servicePos} />;
   else if (p0 === 'provider') page = <ProviderPage id={p1} fav={favs.includes(Number(p1))} onFav={toggleFav} onBook={(p, s) => book({ ...p, price_from: p.price_from }, s)} />;
-  else if (p0 === 'bookings') page = user ? <Bookings /> : <Profile user={null} favs={[]} onNeedLogin={needLogin} />;
-  else if (p0 === 'booking') page = user ? <Tracking id={p1} /> : <Profile user={null} favs={[]} onNeedLogin={needLogin} />;
+  else if (p0 === 'bookings') page = user ? <Bookings onRebook={rebook} /> : <Profile user={null} favs={[]} onNeedLogin={needLogin} />;
+  else if (p0 === 'booking') page = user ? <Tracking id={p1} onRebook={rebook} /> : <Profile user={null} favs={[]} onNeedLogin={needLogin} />;
   else if (p0 === 'notifications') page = user ? <><h1 className="page-title">{t('Notifications', 'सूचनाएँ')}</h1><NotificationList /></> : <Profile user={null} favs={[]} onNeedLogin={needLogin} />;
   else if (p0 === 'emergency') page = <Emergency user={user} onNeedLogin={needLogin} />;
   else if (p0 === 'rentals') page = <Rentals user={user} onNeedLogin={needLogin} city={city} />;
   else if (p0 === 'projects') page = <Projects user={user} onNeedLogin={needLogin} city={city} />;
   else if (p0 === 'pro' || p0 === 'become-provider') page = null;
-  else if (p0 === 'profile') page = <Profile user={user} favs={favs} onFav={toggleFav} onBook={book} onLogout={logout} onNeedLogin={needLogin} lang={lang} setLang={setLang} />;
+  else if (p0 === 'profile') page = <Profile user={user} onUserUpdated={onUserUpdated} favs={favs} onFav={toggleFav} onBook={book} onLogout={logout} onNeedLogin={needLogin} lang={lang} setLang={setLang} />;
   else page = <div className="empty"><h3>Page not found</h3><button className="btn primary" onClick={() => go('/')}>Home</button></div>;
 
   const nav = [['/', House, t('Home', 'होम'), !p0], ['/browse', Compass, t('Explore', 'खोजें'), p0 === 'browse'], ['/bookings', ClipboardList, t('Bookings', 'बुकिंग'), p0 === 'bookings' || p0 === 'booking'], ['/profile', UserRound, t('Account', 'अकाउंट'), p0 === 'profile']];

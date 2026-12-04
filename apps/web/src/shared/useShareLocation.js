@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { customerApi } from './api.js';
+import { customerApi, providerApi } from './api.js';
 import { acquireStomp } from './trackingClient.js';
 import { watchNetwork } from './native.js';
 import { watchPosition } from './locationWatch.js';
@@ -135,7 +135,7 @@ export function usePartnerPresence(online, intervalMs = 60000) {
         onFix: (p) => {
           if (dead || Date.now() - last < intervalMs || (p.accuracy ?? 0) > 150) return;
           last = Date.now();
-          import('./api.js').then(({ providerApi }) => providerApi.sendPresence({ latitude: p.lat, longitude: p.lng, accuracy: p.accuracy }))
+          providerApi.sendPresence({ latitude: p.lat, longitude: p.lng, accuracy: p.accuracy })
             .then(() => !dead && setSt({ status: 'sharing', at: Date.now() })).catch((e) => !dead && setSt({ status: 'error', message: e.message }));
         },
         onError: (e) => !dead && setSt({ status: e.code === 'DENIED' ? 'denied' : 'error' }),

@@ -1,4 +1,8 @@
+import MediaLibrary from './MediaLibrary.jsx';
+import ModerationPage from './ModerationPage.jsx';
+import ComplaintsPage from './ComplaintsPage.jsx';
 import React, { useEffect, useRef, useState } from 'react';
+import AvatarsPage from './AvatarsPage.jsx';
 import { adminApi, adminSession, getOtpConfig } from '../../shared/api.js';
 import { Bell, NotificationList } from '../../shared/parts.jsx';
 import { LangContext, Sheet, ToastHost, Spinner } from '../../shared/ui.jsx';
@@ -126,6 +130,11 @@ function AdminLogin({ onDone, notice }) {
 const NAV = [
   ['overview', LayoutDashboard, 'Overview', 'DASHBOARD_VIEW'], ['bookings', ClipboardList, 'Bookings', 'BOOKING_VIEW'], ['providers', HardHat, 'Providers', 'PROVIDER_VIEW'], ['users', Users, 'Users', 'USER_VIEW'],
   ['catalog', FolderTree, 'Catalog', 'CATALOG_MANAGE'], ['locations', MapPin, 'Locations', 'LOCATION_MANAGE'], ['offers', TicketPercent, 'Offers & banners', 'COUPON_MANAGE'], ['emergencies', Siren, 'Emergencies', 'BOOKING_VIEW'], ['tracking', Radar, 'Live tracking', 'BOOKING_VIEW'],
+  ['complaints', ClipboardList, 'Booking complaints', 'BOOKING_VIEW'],
+  ['media', FolderTree, 'Media library', 'CATALOG_MANAGE'],
+  ['portfolio', FolderTree, 'Portfolio moderation', 'CATALOG_MANAGE'],
+  ['reviews', ClipboardList, 'Review moderation', 'CATALOG_MANAGE'],
+  ['avatars', Users, 'Avatar library', 'CATALOG_MANAGE'],
   ['notify', Megaphone, 'Broadcast', 'NOTIFY_BROADCAST'], ['security', ShieldCheck, 'Security & audit', 'AUDIT_VIEW'], ['settings', Settings, 'Settings', 'SETTINGS_MANAGE'],
 ];
 
@@ -133,7 +142,7 @@ function AdminShell({ user, onLogout }) {
   const [page, setPage] = useState(() => window.location.hash.replace('#', '') || 'overview'); const [bell, setBell] = useState(false); const [menu, setMenu] = useState(false);
   const last = useRef(Date.now()); const lastExtend = useRef(Date.now()); const [warn, setWarn] = useState(false);
   const perms = user.permissions || []; const can = (p) => perms.includes(p);
-  const items = NAV.filter((n) => can(n[3]));
+  const items = NAV.filter((n) => can(n[3]) || (n[0] === 'offers' && can('CATALOG_MANAGE') || n[0] === 'media' && (can('BOOKING_VIEW') || can('USER_VIEW'))));
   useEffect(() => { window.location.hash = page; }, [page]);
   useEffect(() => {
     const touch = () => { last.current = Date.now(); setWarn(false); };
@@ -149,7 +158,7 @@ function AdminShell({ user, onLogout }) {
     return () => { ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach((e) => window.removeEventListener(e, touch)); clearInterval(timer); };
   }, []); // eslint-disable-line
   const open = (n) => { setBell(false); if (n.entity_type === 'BOOKING') setPage('bookings'); else if (n.entity_type === 'PROVIDER') setPage('providers'); else if (n.entity_type === 'EMERGENCY') setPage('emergencies'); };
-  const Page = { overview: Overview, bookings: BookingsPage, providers: ProvidersPage, users: UsersPage, catalog: CatalogPage, locations: LocationsPage, offers: OffersPage, emergencies: EmergenciesPage, tracking: TrackingPage, notify: NotifyPage, security: SecurityPage, settings: SettingsPage }[page] || Overview;
+  const Page = { overview: Overview, bookings: BookingsPage, providers: ProvidersPage, users: UsersPage, catalog: CatalogPage, locations: LocationsPage, offers: OffersPage, avatars: AvatarsPage, portfolio: PortfolioModeration, media: MediaLibrary, reviews: ReviewModeration, complaints: ComplaintsPage, emergencies: EmergenciesPage, tracking: TrackingPage, notify: NotifyPage, security: SecurityPage, settings: SettingsPage }[page] || Overview;
   return (
     <div className="adm">
       <aside className={`adm-side ${menu ? 'open' : ''}`}>
@@ -166,3 +175,6 @@ function AdminShell({ user, onLogout }) {
     </div>
   );
 }
+
+function PortfolioModeration(props) { return <ModerationPage {...props} portfolio />; }
+function ReviewModeration(props) { return <ModerationPage {...props} />; }

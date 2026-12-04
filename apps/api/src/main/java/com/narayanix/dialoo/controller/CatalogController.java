@@ -1,5 +1,11 @@
 package com.narayanix.dialoo.controller;
 
+import com.narayanix.dialoo.media.BannerMedia;
+import com.narayanix.dialoo.media.FeatureMedia;
+import com.narayanix.dialoo.media.ProfileMediaService;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +19,10 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/v1")
 public class CatalogController {
   private final JdbcTemplate db;
-  public CatalogController(JdbcTemplate db) { this.db = db; }
+  private final BannerMedia bannerMedia;
+  private final FeatureMedia media;
+  private final ProfileMediaService profiles;
+  public CatalogController(JdbcTemplate db, BannerMedia bannerMedia, FeatureMedia media, ProfileMediaService profiles) { this.profiles=profiles; this.db = db; this.bannerMedia = bannerMedia; this.media = media; }
 
   @GetMapping("/health") public Map<String, Object> health() {
     return Map.of("status", "UP", "service", "Dialoo API", "apiVersion", "v2", "time", java.time.Instant.now().toString());
@@ -33,8 +42,19 @@ public class CatalogController {
     return db.queryForList("SELECT c.id,c.name,c.latitude,c.longitude,d.name AS district,s.name AS state FROM cities c JOIN districts d ON d.id=c.district_id JOIN states s ON s.id=d.state_id WHERE c.is_active=TRUE ORDER BY c.name");
   }
 
-  @GetMapping("/banners") public List<Map<String, Object>> banners() {
-    return db.queryForList("SELECT id,title,subtitle,emoji,gradient,cta_label,target_category_slug,coupon_code FROM banners WHERE is_active=TRUE AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP()) AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP()) ORDER BY display_order");
+  @GetMapping("/banners")
+  public ResponseEntity<List<Map<String, Object>>> banners(@RequestParam(defaultValue = "BOTH") String platform) {
+    if (!List.of("APP", "WEB", "BOTH").contains(platform)) throw new IllegalArgumentException("Invalid banner platform.");
+    var rows = db.queryForList("""
+        SELECT id, title, subtitle, emoji, gradient, cta_label, target_category_slug, coupon_code,
+          presentation, mobile_blob_path, desktop_blob_path
+        FROM banners
+        WHERE is_active=TRUE AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP())
+          AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP())
+          AND (presentation IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(presentation, '$.platform')) IN ('BOTH', ?))
+        ORDER BY display_order, id
+        """, platform).stream().map(bannerMedia::display).toList();
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows);
   }
 
   @GetMapping("/coupons/available") public List<Map<String, Object>> coupons() {
@@ -46,10 +66,12 @@ public class CatalogController {
     String term = q == null ? "" : q.trim();
     if (term.length() < 2) return Map.of("categories", List.of(), "services", List.of(), "providers", List.of());
     String like = "%" + term.replace("%", "").replace("_", "") + "%";
+    var partners=db.queryForList("SELECT id,business_name,category,avatar_emoji,avatar_index FROM v_provider_search WHERE business_name LIKE ? ORDER BY average_rating DESC LIMIT 4",like);
+    profiles.addPartnerArtwork(partners,"id","photo_url");
     return Map.of(
       "categories", db.queryForList("SELECT name,slug,icon FROM categories WHERE active=TRUE AND (name LIKE ? OR description LIKE ?) ORDER BY display_order LIMIT 4", like, like),
       "services", db.queryForList("SELECT s.name,s.base_price,c.slug AS category_slug,c.icon FROM services s JOIN categories c ON c.id=s.category_id WHERE s.is_active=TRUE AND s.name LIKE ? ORDER BY s.name LIMIT 5", like),
-      "providers", db.queryForList("SELECT id,business_name,category,avatar_emoji FROM v_provider_search WHERE business_name LIKE ? ORDER BY average_rating DESC LIMIT 4", like));
+      "providers", partners);
   }
 
   @GetMapping("/providers") public List<Map<String, Object>> providers(
@@ -91,6 +113,7 @@ public class CatalogController {
     int safeSize = Math.min(Math.max(size, 1), 50), safePage = Math.max(page, 0);
     sb.append(order).append(" LIMIT ? OFFSET ?"); args.add(safeSize); args.add(safePage * safeSize);
     List<Map<String, Object>> rows = db.queryForList(sb.toString(), args.toArray());
+    profiles.addPartnerArtwork(rows,"id","photo_url");
     rows.forEach(r -> r.remove("user_id"));
     return rows;
   }
@@ -99,9 +122,21 @@ public class CatalogController {
     List<Map<String, Object>> rows = db.queryForList("SELECT * FROM v_provider_search WHERE id=?", id);
     if (rows.isEmpty()) throw new IllegalArgumentException("Provider not found");
     Map<String, Object> out = new java.util.LinkedHashMap<>(rows.get(0));
+    profiles.addPartnerArtwork(List.of(out),"id","photo_url");
     out.remove("user_id");
-    out.put("services", db.queryForList("SELECT s.id,s.name,ps.price,s.duration_minutes FROM provider_services ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=? ORDER BY ps.price", id));
-    out.put("reviews", db.queryForList("SELECT r.rating,r.comment,r.provider_response,r.created_at,u.full_name AS customer_name FROM reviews r JOIN users u ON u.id=r.customer_id WHERE r.provider_id=? AND r.status='PUBLISHED' ORDER BY r.created_at DESC LIMIT 10", id));
+    out.put("services", db.queryForList("SELECT s.id,s.name,ps.price,s.duration_minutes FROM provider_services ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=? AND s.is_active=TRUE ORDER BY ps.price", id));
+    var reviews = db.queryForList("""
+        SELECT id,rating,comment,provider_response,created_at FROM reviews
+        WHERE provider_id=? AND status='PUBLISHED' ORDER BY created_at DESC,id DESC LIMIT 10
+        """, id);
+    for (var review : reviews) {
+      review.put("media", media.list(FeatureMedia.Purpose.REVIEW, ((Number) review.get("id")).longValue()));
+    }
+    out.put("reviews", reviews);
+    out.put("rating_distribution", db.queryForList("""
+        SELECT rating,COUNT(*) AS total FROM reviews
+        WHERE provider_id=? AND status='PUBLISHED' GROUP BY rating ORDER BY rating DESC
+        """, id));
     return out;
   }
 }

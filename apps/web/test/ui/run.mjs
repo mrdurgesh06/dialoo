@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';  // dev-only: npm i -D jsdom
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +17,18 @@ w.scrollTo = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {}; w.HTML
 
 // ---------- fake backend ----------
 const db = { addresses: [{ id: 1, label: 'HOME', custom_label: null, address_line: '12, Kolhar, Sahaswan, Uttar Pradesh - 243638', is_default: true, latitude: 28.0722, longitude: 78.7506, place_id: null, house_no: '12', building: '', landmark: 'Near temple', locality: 'Kolhar', city: 'Sahaswan', district: 'Budaun', state: 'Uttar Pradesh', pincode: '243638', country: 'India', contact_name: 'Ravi Kumar', contact_phone: '9876543210', partner_instructions: null, needs_confirmation: false }] };
-let calls = []; let svcOverride = null; let gps = { lat: 28.0722, lng: 78.7506 }; let gpsCalls = 0;
+let calls = []; let photoMode = null; let photoCounter = 0; let svcOverride = null; let gps = { lat: 28.0722, lng: 78.7506 }; let gpsCalls = 0;
 const json = (data, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => data });
 globalThis.fetch = w.fetch = async (url, init = {}) => {
-  const u = String(url).replace('http://localhost:8080/api/v1', ''); const m = init.method || 'GET'; const b = init.body ? JSON.parse(init.body) : undefined;
+  const u = String(url).replace('http://localhost:8080/api/v1', ''); const m = init.method || 'GET'; const b = init.body instanceof FormData ? { multipart: true } : init.body ? JSON.parse(init.body) : undefined;
   calls.push({ m, u, b, i: calls.length });
   if (m === 'GET' && u.startsWith('/cities')) return json([{ id: 7, name: 'Sahaswan', district: 'Budaun', state: 'Uttar Pradesh', latitude: 28.07, longitude: 78.75 }]);
+  if (u === '/me/booking-photo-drafts/config') return json({ enabled: photoMode !== null, maxPhotos: 5, maxVideos: 2, videoMb: 25, videoSeconds: 30, webp: true });
+  if (m === 'POST' && u === '/me/booking-photo-drafts') {
+    photoCounter += 1;
+    return photoMode === 'second-fails' && photoCounter === 2
+      ? json({ error: 'Simulated upload failure' }, 502) : json({ id: `photo-${photoCounter}` });
+  }
   if (m === 'GET' && u.startsWith('/me/addresses')) return json(db.addresses.map((a) => ({ ...a })));
   if (m === 'GET' && u.startsWith('/me/service-location')) return json({});
   if (m === 'GET' && u.startsWith('/serviceability')) return json(svcOverride || { status: 'SERVICEABLE', cityId: 7, cityName: 'Sahaswan' });
@@ -40,9 +47,9 @@ Object.defineProperty(w.navigator, 'geolocation', { configurable: true, value: {
 const out = await build({ entryPoints: [path.join(here, 'entry.jsx')], bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', loader: { '.css': 'empty', '.js': 'jsx' },
   define: { 'import.meta.env': JSON.stringify({ VITE_API_BASE_URL: 'http://localhost:8080/api/v1', VITE_GOOGLE_MAPS_API_KEY: '', VITE_GOOGLE_MAP_ID: '' }) }, nodePaths: [path.join(here, '../../node_modules')], logLevel: 'error', external: [] });
 const file = path.join(os.tmpdir(), `dialoo-ui-smoke-${process.pid}.mjs`); fs.writeFileSync(file, out.outputFiles[0].text);
-const { run, results: partial } = await import(file); fs.rmSync(file, { force: true });
-const H = { calls: new Proxy([], { get: (_, p) => (p === 'length' ? calls.length : typeof p === 'string' && p in Array.prototype ? calls[p].bind(calls) : calls[p]) }), db, gpsCalls: () => gpsCalls, setGps: (g) => { gps = g; }, setServiceability: (s) => { svcOverride = s; },
-  reset: () => { calls.length = 0; gpsCalls = 0; w.localStorage.clear(); w.sessionStorage.clear(); db.addresses = [{ ...db.__seed }]; svcOverride = null; gps = { lat: 28.0722, lng: 78.7506 }; } };
+const { run, results: partial } = await import(pathToFileURL(file).href); fs.rmSync(file, { force: true });
+const H = { calls: new Proxy([], { get: (_, p) => (p === 'length' ? calls.length : typeof p === 'string' && p in Array.prototype ? calls[p].bind(calls) : calls[p]) }), db, setPhotoMode: (mode) => { photoMode = mode; photoCounter = 0; }, gpsCalls: () => gpsCalls, setGps: (g) => { gps = g; }, setServiceability: (s) => { svcOverride = s; },
+  reset: () => { calls.length = 0; gpsCalls = 0; photoMode = null; photoCounter = 0; w.localStorage.clear(); w.sessionStorage.clear(); db.addresses = [{ ...db.__seed }]; svcOverride = null; gps = { lat: 28.0722, lng: 78.7506 }; } };
 db.__seed = { ...db.addresses[0] };
 Object.defineProperty(H, 'calls', { get: () => calls });
 let res; let crash = null; try { res = await run(H); } catch (e) { crash = e; res = partial; console.log('CRASH:', e.message, '\nDOM text:', document.body.textContent.replace(/\s+/g, ' ').slice(0, 700)); }

@@ -14,7 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.Customizer;
@@ -25,7 +25,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -54,7 +54,17 @@ public class SecurityConfig {
       .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .headers(h -> h.frameOptions(f -> f.deny()).contentTypeOptions(Customizer.withDefaults())
         .referrerPolicy(r -> r.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
-      .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+      .exceptionHandling(e -> e
+        .authenticationEntryPoint((req, res, ex) -> {
+          res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+          res.setContentType("application/json;charset=UTF-8");
+          res.getWriter().write("{\"error\":\"Authentication required.\"}");
+        })
+        .accessDeniedHandler((req, res, ex) -> {
+          res.setStatus(HttpServletResponse.SC_FORBIDDEN);
+          res.setContentType("application/json;charset=UTF-8");
+          res.getWriter().write("{\"error\":\"You do not have access to this resource.\"}");
+        }))
       .authorizeHttpRequests(a -> a
         // STOMP handshake: identity is proven in the CONNECT frame (JWT) and every SUBSCRIBE/SEND is authorised in StompAuthInterceptor.
         .requestMatchers("/ws/tracking", "/ws/tracking/**").permitAll()
@@ -93,13 +103,13 @@ public class SecurityConfig {
           Claims claims = jwt.parse(h.substring(7));
           if (claims.get("typ") == null) {
             String phone = claims.getSubject();
-            List<Map<String, Object>> u = db.queryForList("SELECT role,enabled FROM users WHERE phone=?", phone);
-            if (!u.isEmpty() && Boolean.TRUE.equals(u.get(0).get("enabled"))) {
+            List<Map<String, Object>> u = db.queryForList("SELECT id,role,enabled,phone_epoch FROM users WHERE phone=?", phone);
+            if (!u.isEmpty() && Boolean.TRUE.equals(u.get(0).get("enabled")) && JwtService.matchesPhoneAccount(claims,u.get(0),db)) {
               String role = (String) u.get(0).get("role");
               String actor = "PROVIDER".equals(claims.get("actor", String.class)) ? "PROVIDER" : "CUSTOMER";   // tokens without the claim (old sessions) count as CUSTOMER
               if (STAFF.contains(role)) {
                 String sid = claims.get("sid", String.class);
-                boolean live = sid != null && !db.queryForList("SELECT 1 FROM admin_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP()", sid).isEmpty();
+                boolean live = sid != null && !db.queryForList("SELECT 1 FROM admin_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP()", sid, u.get(0).get("id")).isEmpty();
                 if (live) db.update("UPDATE admin_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=? AND last_seen_at<DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE)", sid);
                 else role = "CUSTOMER";   // staff account without a live 2-step admin session gets no admin rights
               }

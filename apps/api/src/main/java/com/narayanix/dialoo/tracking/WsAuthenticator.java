@@ -22,13 +22,13 @@ public class WsAuthenticator {
       Claims claims = jwt.parse(authorizationHeader.substring(7));
       if (claims.get("typ") != null) return null;
       String phone = claims.getSubject();
-      List<Map<String, Object>> u = db.queryForList("SELECT id,role,enabled FROM users WHERE phone=?", phone);
-      if (u.isEmpty() || !Boolean.TRUE.equals(u.get(0).get("enabled"))) return null;
+      List<Map<String, Object>> u = db.queryForList("SELECT id,role,enabled,phone_epoch FROM users WHERE phone=?", phone);
+      if (u.isEmpty() || !Boolean.TRUE.equals(u.get(0).get("enabled")) || !JwtService.matchesPhoneAccount(claims,u.get(0),db)) return null;
       String role = (String) u.get(0).get("role");
       String actor = "PROVIDER".equals(claims.get("actor", String.class)) ? "PROVIDER" : "CUSTOMER";
       if (STAFF.contains(role)) {
         String sid = claims.get("sid", String.class);
-        boolean live = sid != null && !db.queryForList("SELECT 1 FROM admin_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP()", sid).isEmpty();
+        boolean live = sid != null && !db.queryForList("SELECT 1 FROM admin_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP()", sid, u.get(0).get("id")).isEmpty();
         if (!live) role = "CUSTOMER";
       }
       long exp = claims.getExpiration() == null ? System.currentTimeMillis() + 3_600_000 : claims.getExpiration().getTime();
