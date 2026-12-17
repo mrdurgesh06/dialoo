@@ -1,0 +1,3 @@
+# Feature parity vs web/Capacitor (customer + partner)
+Implemented (uncompiled): onboarding+language, OTP/password login, register, forgot password, terms, home (location, banners, categories, nearby), category list/search, partner detail, checkout with price preview, bookings list/detail/cancel/review/start code, chat, live tracking (STOMP+REST fallback), address book + map picker + serviceability, favourites, emergency, rentals, projects, notifications, profile/language; partner apply, status gate, dashboard (online toggle, presence, KPIs), jobs, job flow with live location sharing, arrive (geofence/manual), payment received, subscription.
+Not at parity: see INCOMPLETE_FEATURES.md.

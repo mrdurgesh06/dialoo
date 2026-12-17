@@ -1,0 +1,6 @@
+- [x] Architecture, core network/auth/storage/localisation
+- [x] Auth, onboarding, role routing
+- [x] Customer module, partner module, maps, tracking
+- [x] Unit tests written (api_exception, token refresher, routing, booking rules, validators, tracking)
+- [ ] flutter pub get / format / analyze / test / build — NOT RUN (user to run locally)
+- [ ] Device testing (Android/iOS), Maps keys, signing
