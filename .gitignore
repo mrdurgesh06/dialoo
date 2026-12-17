@@ -47,3 +47,6 @@ apps/mobile/android/local.properties
 apps/mobile/android/app/build/
 apps/mobile/ios/Pods/
 apps/mobile/ios/build/
+
+# Local Claude Code tooling
+.claude/

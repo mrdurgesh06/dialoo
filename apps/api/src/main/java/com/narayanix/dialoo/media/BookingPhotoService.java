@@ -19,8 +19,8 @@ public class BookingPhotoService {
   public record UploadConfig(boolean enabled, int maxPhotos, int maxVideos, int photoMb, int videoMb,
       int videoSeconds, boolean webp) {}
   public record PhotoDraft(String id) {}
-  public record PhotoView(String id, String contentType, long sizeBytes, String url, String purpose, String uploadedAt) {}
-  private record ExpiredPhoto(String id, String path) {}
+  public record PhotoView(String id, String contentType, long sizeBytes, String url, String purpose, String uploadedAt, String thumbnailUrl) {}
+  private record ExpiredPhoto(String id, String path, String posterPath) {}
 
   private final JdbcTemplate db;
   private final BlobStorage storage;
@@ -82,6 +82,8 @@ public class BookingPhotoService {
     String folder = bookingId == null ? "bookings/attachments/" :
         "bookings/" + bookingId + "/" + purpose.toLowerCase(java.util.Locale.ROOT) + "-work/";
     String path = folder + id + "." + photo.extension();
+    byte[] poster = "video/mp4".equals(photo.contentType()) ? processor.thumbnail(photo) : null;
+    String posterPath = poster == null ? null : folder + id + ".poster.jpg";
     tx.executeWithoutResult(status -> {
       db.queryForObject("SELECT id FROM users WHERE id=? AND enabled=TRUE FOR UPDATE", Long.class, ownerId);
       Integer recent = db.queryForObject("""
@@ -93,14 +95,16 @@ public class BookingPhotoService {
         throw new TooManyRequestsException("Photo upload limit reached. Please try again later.", 3600);
       }
       db.update("""
-          INSERT INTO booking_photos(id, owner_id, blob_path, content_type, size_bytes, state, expires_at, purpose)
-          VALUES(?,?,?,?,?,'UPLOADING', UTC_TIMESTAMP()+INTERVAL 24 HOUR, ?)
-          """, id, ownerId, path, photo.contentType(), photo.data().length, purpose);
+          INSERT INTO booking_photos(id, owner_id, blob_path, content_type, size_bytes, state, expires_at, purpose, poster_blob_path)
+          VALUES(?,?,?,?,?,'UPLOADING', UTC_TIMESTAMP()+INTERVAL 24 HOUR, ?, ?)
+          """, id, ownerId, path, photo.contentType(), photo.data().length, purpose, posterPath);
     });
     try {
       storage.upload(path, photo.data(), photo.contentType());
       if (bookingId == null) {
-        db.update("UPDATE booking_photos SET state='READY' WHERE id=? AND state='UPLOADING'", id);
+        int posterSize = storePoster(posterPath, poster);
+        db.update("UPDATE booking_photos SET state='READY', poster_size_bytes=? WHERE id=? AND state='UPLOADING'",
+            posterSize,id);
       } else {
         tx.executeWithoutResult(status -> {
           verifyEvidenceStage(purpose, bookingStatuses(bookingId, ownerId, true));
@@ -119,6 +123,23 @@ public class BookingPhotoService {
       db.update("UPDATE booking_photos SET state='EXPIRED' WHERE id=? AND state='UPLOADING'", id);
       throw failure;
     }
+  }
+
+  private int storePoster(String path, byte[] poster) {
+    if (path==null) return 0;
+    try {
+      storage.upload(path,poster,"image/jpeg");
+      return poster.length;
+    } catch (RuntimeException unavailable) {
+      // Keep the pending blob path for cleanup even if the storage result was uncertain.
+      return 0;
+    }
+  }
+
+  private String posterUrl(String path, int size) {
+    if (path==null || size==0) return null;
+    try { return storage.readUrl(path).toString(); }
+    catch (IllegalStateException unavailable) { return null; }
   }
 
   private List<String> bookingStatuses(long bookingId, long providerUserId, boolean lock) {
@@ -178,13 +199,14 @@ public class BookingPhotoService {
 
   public List<PhotoView> views(long bookingId) {
     return db.query("""
-        SELECT id, blob_path, content_type, size_bytes, purpose,
+        SELECT id, blob_path, content_type, size_bytes, purpose, poster_blob_path, poster_size_bytes,
           DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS uploaded_at
         FROM booking_photos
         WHERE booking_id=? AND state='READY' ORDER BY created_at, id
         """, (row, index) -> new PhotoView(row.getString("id"), row.getString("content_type"),
             row.getLong("size_bytes"), storage.readUrl(row.getString("blob_path")).toString(),
-            row.getString("purpose"), row.getString("uploaded_at")), bookingId);
+            row.getString("purpose"), row.getString("uploaded_at"),
+            posterUrl(row.getString("poster_blob_path"),row.getInt("poster_size_bytes"))), bookingId);
   }
 
   public void discard(long ownerId, String photoId) {
@@ -202,11 +224,12 @@ public class BookingPhotoService {
         AND expires_at<=UTC_TIMESTAMP() AND state<>'EXPIRED' LIMIT 100
         """);
     List<ExpiredPhoto> expired = db.query("""
-        SELECT id, blob_path FROM booking_photos WHERE booking_id IS NULL
+        SELECT id, blob_path, poster_blob_path FROM booking_photos WHERE booking_id IS NULL
         AND state='EXPIRED' AND created_at<=UTC_TIMESTAMP()-INTERVAL 1 HOUR LIMIT 100
-        """, (row, i) -> new ExpiredPhoto(row.getString("id"), row.getString("blob_path")));
+        """, (row, i) -> new ExpiredPhoto(row.getString("id"), row.getString("blob_path"), row.getString("poster_blob_path")));
     for (ExpiredPhoto photo : expired) {
       try {
+        if (photo.posterPath()!=null) storage.delete(photo.posterPath());
         storage.delete(photo.path());
       } catch (IllegalStateException unavailable) {
         return;

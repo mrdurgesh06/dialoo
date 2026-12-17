@@ -49,18 +49,18 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
     <div className={`shell app-shell partner-shell ${collapsed ? 'collapsed' : ''}`}>
       <OfflineBanner />
       <header className="topbar">
-        <button className="brand" onClick={() => go('/pro')} aria-label="Dialoo Partner home"><img src="/dialoo-logo-wide.webp" alt="Dialoo" /></button>
+        <button className="brand" onClick={() => go('/pro')} aria-label={t('Dialoo Partner home', 'Dialoo पार्टनर होम')}><img src="/dialoo-logo-wide.webp" alt="Dialoo" /></button>
         <button className="icon-btn side-toggle" onClick={toggleSidebar} aria-label={collapsed ? t('Expand sidebar', 'साइडबार खोलें') : t('Collapse sidebar', 'साइडबार छोटा करें')} aria-expanded={!collapsed}>{collapsed ? <ChevronsRight size={19} aria-hidden="true" /> : <ChevronsLeft size={19} aria-hidden="true" />}</button>
         <span className="role-pill"><Handshake size={16} aria-hidden="true" />{t('Dialoo Partner', 'Dialoo पार्टनर')}</span>
         <div className="top-actions">
-          <button className="icon-btn lang" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label="Change language"><Languages size={17} aria-hidden="true" /><span>{lang === 'en' ? 'हि' : 'EN'}</span></button>
+          <button className="icon-btn lang" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label={t('Change language', 'भाषा बदलें')}><Languages size={17} aria-hidden="true" /><span>{lang === 'en' ? 'हि' : 'EN'}</span></button>
           <Bell signedIn onOpen={() => setBell(true)} />
           <button className="avatar-btn" onClick={() => go('/profile')} aria-label={t('My account', 'मेरा अकाउंट')} title={user?.full_name}>{initials}</button>
         </div>
       </header>
       <aside className="sidenav">
-        <button className="side-brand" onClick={() => go('/pro')} aria-label="Dialoo Partner home"><img className="logo-wide" src="/dialoo-logo-wide.webp" alt="Dialoo" /><img className="logo-mark" src="/dialoo-mark.webp" alt="" /></button>
-        <nav className="side-nav" aria-label="Partner">
+        <button className="side-brand" onClick={() => go('/pro')} aria-label={t('Dialoo Partner home', 'Dialoo पार्टनर होम')}><img className="logo-wide" src="/dialoo-logo-wide.webp" alt="Dialoo" /><img className="logo-mark" src="/dialoo-mark.webp" alt="" /></button>
+        <nav className="side-nav" aria-label={t('Partner navigation', 'पार्टनर नेविगेशन')}>
           {items.map(([to, Icon, label, on]) => <button key={to} className={`side-item ${on ? 'on' : ''}`} data-tip={label} aria-current={on ? 'page' : undefined} onClick={() => go(to)}><Icon size={20} strokeWidth={on ? 2.3 : 2} aria-hidden="true" /><span className="lbl">{label}</span></button>)}
         </nav>
         <div className="side-promo">
@@ -73,7 +73,7 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
         {(p0 === 'pro' || !p0) && <div className="free-strip" role="note"><BadgeCheck size={18} aria-hidden="true" /><span>{t('Dialoo is free for Partners right now. Paid plans may start later, with at least 30 days\' notice.', 'अभी Dialoo पार्टनर के लिए फ़्री है। पेड प्लान बाद में आ सकते हैं, कम से कम 30 दिन की सूचना के साथ।')} <a href="#/terms?tab=partner">{t('Read Partner Terms', 'पार्टनर शर्तें पढ़ें')}</a></span></div>}
         {page}
       </main>
-      <nav className="bottomnav" aria-label="Partner">
+      <nav className="bottomnav" aria-label={t('Partner navigation', 'पार्टनर नेविगेशन')}>
         {items.map(([to, Icon, label, on]) => <button key={to} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={() => go(to)}><Icon size={20} strokeWidth={on ? 2.4 : 2} aria-hidden="true" /><span>{label}</span></button>)}
       </nav>
       <Sheet open={bell} onClose={() => setBell(false)} title={t('Notifications', 'सूचनाएँ')}><NotificationList onNavigate={() => { setBell(false); go('/pro'); }} /></Sheet>

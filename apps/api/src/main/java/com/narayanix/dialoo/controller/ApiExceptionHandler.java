@@ -28,5 +28,31 @@ public class ApiExceptionHandler {
        .headers(e.getHeaders())
        .body(Map.of("error", "HTTP method not supported"));
  }
-@ExceptionHandler(Exception.class) ResponseEntity<?> unexpected(Exception e){org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class).error("Unhandled error",e);return ResponseEntity.status(500).body(Map.of("error","Internal server error"));}
+@ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+ ResponseEntity<?> responseStatus(org.springframework.web.server.ResponseStatusException e) {
+   return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", e.getReason() == null ? "Request failed" : e.getReason()));
+ }
+ /** Unknown routes are client errors: answer 404 without an ERROR log and stack trace. */
+ @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class, org.springframework.web.servlet.NoHandlerFoundException.class})
+ ResponseEntity<?> noRoute(Exception e) {
+   return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Not found"));
+ }
+ /** Missing, malformed or unreadable request input is a 400, never a 500. Names only; submitted values are not echoed. */
+ @ExceptionHandler({org.springframework.web.bind.MissingServletRequestParameterException.class,
+     org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+     org.springframework.web.bind.MissingRequestHeaderException.class,
+     org.springframework.http.converter.HttpMessageNotReadableException.class,
+     org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+ ResponseEntity<?> badInput(Exception e) {
+   String name = e instanceof org.springframework.web.bind.MissingServletRequestParameterException m ? m.getParameterName()
+       : e instanceof org.springframework.web.method.annotation.MethodArgumentTypeMismatchException t ? t.getName()
+       : e instanceof org.springframework.web.bind.MissingRequestHeaderException h ? h.getHeaderName()
+       : e instanceof org.springframework.web.multipart.support.MissingServletRequestPartException p ? p.getRequestPartName() : null;
+   return ResponseEntity.badRequest().body(Map.of("error", name == null ? "Malformed request" : "Invalid or missing value: " + name));
+ }
+ @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+ ResponseEntity<?> unsupportedMedia(org.springframework.web.HttpMediaTypeNotSupportedException e) {
+   return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(Map.of("error", "Unsupported content type"));
+ }
+ @ExceptionHandler(Exception.class) ResponseEntity<?> unexpected(Exception e){org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class).error("Unhandled error",e);return ResponseEntity.status(500).body(Map.of("error","Internal server error"));}
 }

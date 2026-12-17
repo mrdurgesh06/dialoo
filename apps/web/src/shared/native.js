@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Network } from '@capacitor/network';
+import { localError } from './localError.js';
 
 export const isNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
 
@@ -23,18 +24,18 @@ export async function getPosition(timeout = 12000, maxAge = 30000) {
     const ok = (p) => p.location === 'granted' || p.coarseLocation === 'granted';
     if (!ok(perm)) {
       perm = await Geolocation.requestPermissions({ permissions: ['location'] });
-      if (!ok(perm)) { const e = new Error('Location permission denied'); e.code = 'DENIED'; throw e; }
+      if (!ok(perm)) { const e = new Error(localError('Location permission denied')); e.code = 'DENIED'; throw e; }
     }
     try {
       const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout, maximumAge: maxAge });
       return { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
-    } catch (err) { const e = new Error(err?.message || 'Could not get your location'); e.code = 'FAILED'; e.reason = reasonOf(err?.message); throw e; }
+    } catch (err) { const e = new Error(localError('Could not get your location')); e.code = 'FAILED'; e.reason = reasonOf(err?.message); throw e; }
   }
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) { const e = new Error('Location is not supported on this device'); e.code = 'UNSUPPORTED'; return reject(e); }
+    if (!navigator.geolocation) { const e = new Error(localError('Location is not supported on this device')); e.code = 'UNSUPPORTED'; return reject(e); }
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (err) => { const e = new Error(err.code === 1 ? 'Location permission denied' : 'Could not get your location'); e.code = err.code === 1 ? 'DENIED' : 'FAILED'; e.reason = err.code === 3 ? 'TIMEOUT' : err.code === 2 ? 'UNAVAILABLE' : null; reject(e); },
+      (err) => { const e = new Error(localError(err.code === 1 ? 'Location permission denied' : 'Could not get your location')); e.code = err.code === 1 ? 'DENIED' : 'FAILED'; e.reason = err.code === 3 ? 'TIMEOUT' : err.code === 2 ? 'UNAVAILABLE' : null; reject(e); },
       { enableHighAccuracy: true, timeout, maximumAge: maxAge },
     );
   });

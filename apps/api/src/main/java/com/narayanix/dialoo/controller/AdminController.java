@@ -27,10 +27,12 @@ public class AdminController {
   public record EnabledReq(@NotNull Boolean enabled) {}
   public record RoleReq(@NotBlank @Pattern(regexp = "CUSTOMER|PROVIDER|SUPPORT|ADMIN|SUPER_ADMIN") String role) {}
   public record CategoryReq(@NotBlank @Size(max = 100) String name, @Size(max = 20) String icon, @Size(max = 255) String description, Integer displayOrder, Boolean featured, Boolean active,
-      @Min(5) @Max(1440) Integer etaMinutes, @DecimalMin("0.0") BigDecimal baseVisitFee, Boolean beforePhotoRequired, Boolean afterPhotoRequired) {}
+      @Min(5) @Max(1440) Integer etaMinutes, @DecimalMin("0.0") BigDecimal baseVisitFee, Boolean beforePhotoRequired, Boolean afterPhotoRequired,
+      @Size(max = 100) String nameHi, @Size(max = 255) String descriptionHi) {}
   public record ServiceReq(@NotNull Long categoryId, @NotBlank @Size(max = 140) String name, @DecimalMin("0.0") BigDecimal basePrice, @Min(5) Integer durationMinutes, Boolean active,
       @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String beforePhotoPolicy,
-      @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String afterPhotoPolicy) {}
+      @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String afterPhotoPolicy,
+      @Size(max = 140) String nameHi, @Size(max = 255) String descriptionHi) {}
   public record BannerReq(@NotBlank @Size(max = 120) String title, @Size(max = 200) String subtitle, @Size(max = 8) String emoji, @Size(max = 80) String gradient, @Size(max = 40) String ctaLabel,
       @Size(max = 120) String targetCategorySlug, @Size(max = 30) String couponCode, Integer displayOrder, Boolean active,
       LocalDateTime startsAt, LocalDateTime endsAt, Boolean updateSchedule, @Valid BannerPresentation presentation) {
@@ -44,7 +46,21 @@ public class AdminController {
   public record BroadcastReq(@NotBlank @Size(max = 160) String title, @NotBlank @Size(max = 500) String body, @Pattern(regexp = "ALL|CUSTOMERS|PROVIDERS|ADMINS") String audience) {}
   public record FlagReq(@NotNull Boolean enabled) {}
   public record SettingReq(@NotBlank @Size(max = 255) String value) {}
-  public record PlanReq(@NotNull @DecimalMin("0.0") BigDecimal price, @Size(max = 1000) String features, Boolean active) {}
+  public record PlanReq(@NotNull @DecimalMin("0.0") BigDecimal price, @Size(max = 1000) String features, Boolean active,
+      @Size(max = 60) String nameHi, @Size(max = 1000) String featuresHi) {}
+
+  /** Optional Hindi display text: blank clears it; trimmed otherwise. On update, callers that omit the field keep the stored value. */
+  static String hindi(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+  /** SQL fragment: a null parameter keeps the column, an empty string clears it, any other text replaces it. */
+  private static String hindiKeep(String column) { return column + "=CASE WHEN ? IS NULL THEN " + column + " ELSE NULLIF(TRIM(?),'') END"; }
+  /**
+   * Like hindiKeep, but an omitted Hindi value is also dropped when its English source text changes, so a renamed row never
+   * keeps the translation of its old name. Parameters: hindi, hindi, newEnglish, newEnglish (a null English value means "unchanged").
+   * MUST be placed before the English column in the SET list: MySQL evaluates single-table assignments left to right.
+   */
+  public static String hindiFollowing(String column, String english) {
+    return column + "=CASE WHEN ? IS NOT NULL THEN NULLIF(TRIM(?),'') WHEN ? IS NOT NULL AND NOT (" + english + " <=> ?) THEN NULL ELSE " + column + " END";
+  }
 
   private final JdbcTemplate db; private final CurrentUser me; private final PermissionService perm; private final AuditService audit;
   private final NotificationService notify; private final BookingService bookings; private final Sql sql; private final TokenService tokens;
@@ -239,15 +255,16 @@ public class AdminController {
   @PostMapping("/categories") public Map<String, Object> addCategory(@Valid @RequestBody CategoryReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
     String slug = r.name().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-    long id = sql.insert("INSERT INTO categories(name,slug,icon,description,display_order,is_featured,active,eta_minutes,base_visit_fee,before_photo_required,after_photo_required) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      r.name().trim(), slug, r.icon(), r.description(), r.displayOrder() == null ? 100 : r.displayOrder(), Boolean.TRUE.equals(r.featured()), r.active() == null || r.active(),
+    long id = sql.insert("INSERT INTO categories(name,name_hi,slug,icon,description,description_hi,display_order,is_featured,active,eta_minutes,base_visit_fee,before_photo_required,after_photo_required) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      r.name().trim(), hindi(r.nameHi()), slug, r.icon(), r.description(), hindi(r.descriptionHi()), r.displayOrder() == null ? 100 : r.displayOrder(), Boolean.TRUE.equals(r.featured()), r.active() == null || r.active(),
       r.etaMinutes() == null ? 45 : r.etaMinutes(), r.baseVisitFee() == null ? new BigDecimal("49") : r.baseVisitFee(), Boolean.TRUE.equals(r.beforePhotoRequired()), Boolean.TRUE.equals(r.afterPhotoRequired()));
     audit.log(me.id(a), "CATEGORY_CREATED", "CATEGORY", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id, "slug", slug);
   }
   @PutMapping("/categories/{id}") public Map<String, Object> updateCategory(@PathVariable long id, @Valid @RequestBody CategoryReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE categories SET name=?,icon=?,description=?,display_order=COALESCE(?,display_order),is_featured=COALESCE(?,is_featured),active=COALESCE(?,active),eta_minutes=COALESCE(?,eta_minutes),base_visit_fee=COALESCE(?,base_visit_fee),before_photo_required=COALESCE(?,before_photo_required),after_photo_required=COALESCE(?,after_photo_required),updated_at=UTC_TIMESTAMP() WHERE id=?",
+    int n = db.update("UPDATE categories SET "+hindiFollowing("name_hi","name")+","+hindiFollowing("description_hi","description")+",name=?,icon=?,description=?,display_order=COALESCE(?,display_order),is_featured=COALESCE(?,is_featured),active=COALESCE(?,active),eta_minutes=COALESCE(?,eta_minutes),base_visit_fee=COALESCE(?,base_visit_fee),before_photo_required=COALESCE(?,before_photo_required),after_photo_required=COALESCE(?,after_photo_required),updated_at=UTC_TIMESTAMP() WHERE id=?",
+      r.nameHi(), r.nameHi(), r.name().trim(), r.name().trim(), r.descriptionHi(), r.descriptionHi(), r.description(), r.description(),
       r.name().trim(), r.icon(), r.description(), r.displayOrder(), r.featured(), r.active(), r.etaMinutes(), r.baseVisitFee(), r.beforePhotoRequired(), r.afterPhotoRequired(), id);
     if (n == 0) throw new IllegalArgumentException("Category not found");
     audit.log(me.id(a), "CATEGORY_UPDATED", "CATEGORY", String.valueOf(id), r.name(), req.getRemoteAddr());
@@ -261,7 +278,7 @@ public class AdminController {
   @PostMapping("/services") public Map<String, Object> addService(@Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
     String slug = r.name().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-    long id = sql.insert("INSERT INTO services(category_id,name,slug,base_price,duration_minutes,is_active,before_photo_policy,after_photo_policy) VALUES(?,?,?,?,?,?,?,?)", r.categoryId(), r.name().trim(), slug,
+    long id = sql.insert("INSERT INTO services(category_id,name,name_hi,slug,description_hi,base_price,duration_minutes,is_active,before_photo_policy,after_photo_policy) VALUES(?,?,?,?,?,?,?,?,?,?)", r.categoryId(), r.name().trim(), hindi(r.nameHi()), slug, hindi(r.descriptionHi()),
       r.basePrice() == null ? BigDecimal.ZERO : r.basePrice(), r.durationMinutes() == null ? 60 : r.durationMinutes(), r.active() == null || r.active(),
       r.beforePhotoPolicy() == null ? "INHERIT" : r.beforePhotoPolicy(), r.afterPhotoPolicy() == null ? "INHERIT" : r.afterPhotoPolicy());
     audit.log(me.id(a), "SERVICE_CREATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
@@ -269,8 +286,8 @@ public class AdminController {
   }
   @PutMapping("/services/{id}") public Map<String, Object> updateService(@PathVariable long id, @Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE services SET name=?,base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active),before_photo_policy=COALESCE(?,before_photo_policy),after_photo_policy=COALESCE(?,after_photo_policy) WHERE id=?",
-      r.name().trim(), r.basePrice(), r.durationMinutes(), r.active(), r.beforePhotoPolicy(), r.afterPhotoPolicy(), id);
+    int n = db.update("UPDATE services SET "+hindiFollowing("name_hi","name")+",name=?,"+hindiKeep("description_hi")+",base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active),before_photo_policy=COALESCE(?,before_photo_policy),after_photo_policy=COALESCE(?,after_photo_policy) WHERE id=?",
+      r.nameHi(), r.nameHi(), r.name().trim(), r.name().trim(), r.name().trim(), r.descriptionHi(), r.descriptionHi(), r.basePrice(), r.durationMinutes(), r.active(), r.beforePhotoPolicy(), r.afterPhotoPolicy(), id);
     if (n == 0) throw new IllegalArgumentException("Service not found");
     audit.log(me.id(a), "SERVICE_UPDATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);
@@ -385,8 +402,10 @@ public class AdminController {
 
   @GetMapping("/settings") public Map<String, Object> settings(Authentication a) {
     perm.require(a, "SETTINGS_MANAGE");
-    return Map.of("flags", db.queryForList("SELECT flag_key,is_enabled,description FROM feature_flags ORDER BY flag_key"),
-      "settings", db.queryForList("SELECT setting_key,setting_value,value_type,description FROM system_settings ORDER BY setting_key"));
+    return Map.of("revenue", Map.of("mode", "FREE", "paymentGatewayReady", false, "customerPlatformFee", 0,
+        "availableModes", List.of("FREE"), "futureModes", List.of("SUBSCRIPTION_ONLY", "HYBRID")),
+      "flags", db.queryForList("SELECT flag_key,is_enabled,description FROM feature_flags ORDER BY flag_key"),
+      "settings", db.queryForList("SELECT setting_key,setting_value,value_type,description FROM system_settings WHERE setting_key NOT IN ('PLATFORM_FEE','TAX_PERCENT') ORDER BY setting_key"));
   }
   @PatchMapping("/flags/{key}") public Map<String, Object> flag(@PathVariable String key, @Valid @RequestBody FlagReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "SETTINGS_MANAGE");
@@ -397,12 +416,15 @@ public class AdminController {
   }
   @PatchMapping("/settings/{key}") public Map<String, Object> setting(@PathVariable String key, @Valid @RequestBody SettingReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "SETTINGS_MANAGE");
+    if (Set.of("PLATFORM_FEE", "TAX_PERCENT").contains(key.toUpperCase(Locale.ROOT))) {
+      throw new IllegalArgumentException("This legacy checkout setting is inactive.");
+    }
     var cur = db.queryForList("SELECT value_type FROM system_settings WHERE setting_key=?", String.class, key);
     if (cur.isEmpty()) throw new IllegalArgumentException("Unknown setting");
-    if ("CLOSED_COMPLAINT_EVIDENCE_DAYS".equals(key)) {
+    if (Set.of("CLOSED_COMPLAINT_EVIDENCE_DAYS","DECIDED_BOOKING_EVIDENCE_DAYS").contains(key)) {
       String days = r.value().trim();
       if (!days.matches("[0-9]{1,4}") || Integer.parseInt(days) > 3650) {
-        throw new IllegalArgumentException("Complaint evidence retention must be a whole number from 0 to 3650.");
+        throw new IllegalArgumentException("Evidence retention must be a whole number from 0 to 3650.");
       }
     }
     if ("NUMBER".equals(cur.get(0))) { try { new BigDecimal(r.value().trim()); } catch (NumberFormatException e) { throw new IllegalArgumentException("This setting must be a number."); } }
@@ -418,7 +440,8 @@ public class AdminController {
   }
   @PutMapping("/plans/{id}") public Map<String, Object> updatePlan(@PathVariable long id, @Valid @RequestBody PlanReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE subscription_plans SET price=?,features=COALESCE(?,features),active=COALESCE(?,active) WHERE id=?", r.price(), r.features(), r.active(), id);
+    int n = db.update("UPDATE subscription_plans SET "+hindiFollowing("features_hi","features")+",price=?,features=COALESCE(?,features),active=COALESCE(?,active),"+hindiKeep("name_hi")+" WHERE id=?",
+      r.featuresHi(), r.featuresHi(), r.features(), r.features(), r.price(), r.features(), r.active(), r.nameHi(), r.nameHi(), id);
     if (n == 0) throw new IllegalArgumentException("Plan not found");
     audit.log(me.id(a), "PLAN_UPDATED", "PLAN", String.valueOf(id), "price " + r.price(), req.getRemoteAddr());
     return Map.of("id", id);

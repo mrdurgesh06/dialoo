@@ -1,21 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { catalogApi, portfolioApi, reviewMediaApi } from '../../shared/api.js';
 import { AssetGallery, useDraftAssets } from '../../shared/FeatureMedia.jsx';
-import { Sheet, useT, useToast } from '../../shared/ui.jsx';
+import { Sheet, loc, useT, useToast } from '../../shared/ui.jsx';
 
 export function CustomerPortfolio({ providerId, onBook }) {
   const t = useT();
   const [rows, setRows] = useState([]);
+  const [revision, refresh] = useState(0);
   useEffect(() => {
     let active = true;
     portfolioApi.publicList(providerId).then((items) => { if (active) setRows(items); }).catch(() => {});
     return () => { active = false; };
-  }, [providerId]);
+  }, [providerId, revision]);
   if (!rows.length) return null;
   return <section className="card"><h3>{t('Recent work', 'पिछले काम')}</h3>
     {rows.map((row) => <article key={row.id}><h4>{row.title}</h4>
-      <p>{row.category} · {row.completed_on}</p><p>{row.description}</p>
-      <AssetGallery assets={row.media} />
+      <p>{loc(t, row, 'category')} · {row.completed_on}</p><p>{row.description}</p>
+      <AssetGallery assets={row.media} onRefresh={() => refresh((value) => value + 1)} />
     </article>)}
     <button className="btn outline" onClick={onBook}>{t('Book partner', 'पार्टनर बुक करें')}</button>
   </section>;
@@ -53,7 +54,7 @@ export default function PartnerPortfolio() {
     </div>
     {rows.map((row) => <article key={row.id}>
       <h4>{row.title}</h4><p>{row.description}</p><p>{row.moderation} · {row.completed_on}</p>
-      <AssetGallery assets={row.media} />
+      <AssetGallery assets={row.media} onRefresh={load} />
       <button className="btn outline sm" disabled={busy} onClick={() => edit(row)}>{t('Edit', 'बदलें')}</button>
       <button className="btn ghost sm" disabled={busy} onClick={() => {
         if (window.confirm(t('Delete this portfolio item?', 'यह काम हटाएँ?'))) run(async () => { await portfolioApi.remove(row.id); await load(); });
@@ -72,7 +73,7 @@ export default function PartnerPortfolio() {
         <label>{t('Description', 'विवरण')}<textarea required maxLength={2000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
         <label>{t('Category', 'श्रेणी')}<select required value={draft.categoryId} onChange={(e) => setDraft({ ...draft, categoryId: e.target.value })}>
           <option value="">{t('Choose category', 'श्रेणी चुनें')}</option>
-          {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {categories.map((item) => <option key={item.id} value={item.id}>{loc(t, item)}</option>)}
         </select></label>
         <label>{t('Completion date', 'पूरा होने की तारीख')}<input type="date" required value={draft.completedOn} onChange={(e) => setDraft({ ...draft, completedOn: e.target.value })} /></label>
         <label>{t('Display order', 'प्रदर्शन क्रम')}<input type="number" required value={draft.displayOrder} onChange={(e) => setDraft({ ...draft, displayOrder: e.target.value })} /></label>
@@ -97,7 +98,7 @@ export function PartnerReviews() {
   useEffect(() => { load().catch((error) => toast(error.message, 'err')); }, [page]);
   return <section className="card"><h3>{t('Customer reviews', 'ग्राहकों के रिव्यू')}</h3>
     {rows.map((row) => <article key={row.id}><p>★ {row.rating} · {row.comment}</p>
-      <AssetGallery assets={row.media} />
+      <AssetGallery assets={row.media} onRefresh={load} />
       {row.provider_response && <p>{row.provider_response}</p>}
       <button className="btn outline sm" onClick={() => setReply({ id: row.id, text: row.provider_response || '' })}>{t('Reply', 'जवाब दें')}</button>
     </article>)}

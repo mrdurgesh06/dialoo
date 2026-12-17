@@ -144,6 +144,12 @@ function AdminShell({ user, onLogout }) {
   const perms = user.permissions || []; const can = (p) => perms.includes(p);
   const items = NAV.filter((n) => can(n[3]) || (n[0] === 'offers' && can('CATALOG_MANAGE') || n[0] === 'media' && (can('BOOKING_VIEW') || can('USER_VIEW'))));
   useEffect(() => { window.location.hash = page; }, [page]);
+  // Back/Forward and in-tab links change only the hash; follow them so the URL and the screen never disagree.
+  useEffect(() => {
+    const follow = () => { const next = window.location.hash.replace('#', '') || 'overview'; setPage((current) => (current === next ? current : next)); };
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, []);
   useEffect(() => {
     const touch = () => { last.current = Date.now(); setWarn(false); };
     ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach((e) => window.addEventListener(e, touch, { passive: true }));

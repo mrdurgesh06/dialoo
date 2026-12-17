@@ -34,11 +34,15 @@ globalThis.fetch = w.fetch = async (url, init = {}) => {
   if (m === 'GET' && u.startsWith('/serviceability')) return json(svcOverride || { status: 'SERVICEABLE', cityId: 7, cityName: 'Sahaswan' });
   if (m === 'GET' && u.startsWith('/geo/reverse')) return json({ address: 'Kolhar, Sahaswan, Uttar Pradesh 243638', locality: 'Kolhar', city: 'Sahaswan', district: 'Budaun', state: 'Uttar Pradesh', pincode: '243638', cityId: 7, cityName: 'Sahaswan', serviceable: true });
   if (m === 'GET' && u.includes('coupons')) return json([{ code: 'SAVE50', title: 'Save 50', description: 'Flat 50 off', discount_type: 'FLAT', discount_value: 50 }]);
-  if (m === 'GET' && /^\/providers\/\d+/.test(u)) return json({ services: [] });
+  if (m === 'GET' && /^\/providers\/\d+/.test(u)) return json({ services: [{ id: 13, name: 'Tap replacement', price: 129 }] });
   if (m === 'POST' && u.endsWith('/me/addresses')) { db.addresses.push({ ...b, id: 55, address_line: b.addressLine, is_default: false, contact_name: b.contactName, contact_phone: b.contactPhone, partner_instructions: b.partnerInstructions, house_no: b.houseNo }); return json({ id: 55 }); }
   if (m === 'DELETE' && /\/me\/addresses\/\d+$/.test(u)) { const id = Number(u.split('/').pop()); db.addresses = db.addresses.filter((a) => a.id !== id); return json({ deleted: true }); }
   if (m === 'POST' && u.endsWith('/bookings')) return json({ id: 900 });
-  if (m === 'POST' && u.includes('preview')) return json({ serviceAmount: 300, visitFee: 50, taxAmount: 20, discount: 0, total: 370 });
+  if (m === 'POST' && u.endsWith('/checkout/preview')) {
+    const price = b.serviceId === 13 ? 129 : 499;
+    return json({ serviceAmount: price, visitFee: 0, taxAmount: 0, discount: 0, total: price,
+      quoteToken: `proof-${b.providerId}-${b.serviceId}`, quoteValidSeconds: 300 });
+  }
   if (m === 'PUT') return json({});
   return json([]);
 };

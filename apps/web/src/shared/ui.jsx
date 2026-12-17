@@ -5,6 +5,8 @@ import { watchNetwork } from './native.js';
 /* ---------- language ---------- */
 export const LangContext = createContext({ lang: 'en', t: (en) => en });
 export const useT = () => useContext(LangContext).t;
+/** Catalogue text from the API: the `<field>_hi` column (V54) in Hindi when an Admin has entered one, otherwise the English value. */
+export const loc = (t, row, field = 'name') => t(row?.[field], row?.[`${field}_hi`] || row?.[field]);
 
 /* ---------- login side: a session is either a Consumer (CUSTOMER) or a Dialoo Partner (PROVIDER), never both ---------- */
 export const RoleContext = createContext({ actor: 'CUSTOMER', switchToPartner: () => {} });
@@ -37,7 +39,13 @@ export function usePolling(fn, ms, deps = [], enabled = true) {
   useEffect(() => {
     if (!enabled) return undefined;
     let stop = false;
-    const run = () => { if (!stop && document.visibilityState === 'visible') Promise.resolve(saved.current()).catch(() => {}); };
+    let pending = false;
+    const run = async () => {
+      if (stop || pending || document.visibilityState !== 'visible') return;
+      pending = true;
+      try { await saved.current(); } catch { /* The next poll retries read-only work. */ }
+      finally { pending = false; }
+    };
     run();
     const id = setInterval(run, ms);
     const vis = () => { if (document.visibilityState === 'visible') run(); };
@@ -49,6 +57,9 @@ export function usePolling(fn, ms, deps = [], enabled = true) {
 
 /* ---------- formatting ---------- */
 export const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+export const rateLabel = (row, t) => row.pricing_type === 'HOURLY' ? t('/ hour', '/ घंटा')
+  : row.pricing_type === 'INSPECTION_QUOTE' ? t('inspection only', 'केवल निरीक्षण')
+  : row.pricing_type === 'UNIT_BASED' ? `/ ${row.unit_label || t('unit', 'इकाई')}` : '';
 export function timeAgo(v) {
   if (!v) return '';
   const d = new Date(v); const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
@@ -90,6 +101,7 @@ const sheetStack = [];
 const ownBackAt = []; let popIsOwn = false;
 if (typeof window !== 'undefined') window.addEventListener('popstate', () => { const now = Date.now(); while (ownBackAt.length && now - ownBackAt[0] > 400) ownBackAt.shift(); popIsOwn = ownBackAt.length > 0; if (popIsOwn) ownBackAt.shift(); }, true);   // capture: runs before every sheet's own handler
 export function Sheet({ open, onClose, title, children, wide, className = '' }) {
+  const t = useT();
   const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
     if (!open) return undefined;
@@ -113,7 +125,7 @@ export function Sheet({ open, onClose, title, children, wide, className = '' }) 
   return (
     <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`sheet ${wide ? 'wide' : ''} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-head"><h3>{title}</h3><button className="icon-btn" aria-label="Close" onClick={onClose}><X size={18} aria-hidden="true" /></button></div>
+        <div className="sheet-head"><h3>{title}</h3><button className="icon-btn" aria-label={t('Close', 'बंद करें')} onClick={onClose}><X size={18} aria-hidden="true" /></button></div>
         <div className="sheet-body">{children}</div>
       </div>
     </div>

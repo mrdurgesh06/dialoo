@@ -40,7 +40,7 @@ public class NearbyController {
     double[] bb = RouteMath.boundingBox(lat, lng, radius);
 
     StringBuilder sb = new StringBuilder(
-      "SELECT p.id,p.public_id,p.business_name,c.name AS category,c.slug AS category_slug,p.average_rating,p.review_count,p.verified,p.verification_level,p.avg_response_minutes,p.service_radius_km,p.avatar_emoji," +
+      "SELECT p.id,p.public_id,p.business_name,c.name AS category,c.name_hi AS category_hi,c.slug AS category_slug,p.average_rating,p.review_count,p.verified,p.verification_level,p.avg_response_minutes,p.service_radius_km,p.avatar_emoji," +
       "p.latitude AS plat,p.longitude AS plng,l.latitude AS llat,l.longitude AS llng,TIMESTAMPDIFF(SECOND,l.updated_at,UTC_TIMESTAMP()) AS live_age_s " +
       "FROM providers p JOIN categories c ON c.id=p.category_id LEFT JOIN provider_live_location l ON l.provider_id=p.id " +
       "WHERE p.status='APPROVED' AND p.deleted_at IS NULL AND p.available_now=TRUE " +

@@ -11,3 +11,15 @@ For mobile-number changes configure the server-side SMS sender and MSG91 OTP tem
 Before an authorized deployment, validate migration V31 on isolated MySQL using the previous schema and verify evidence retention holds and signed previews in staging.
 
 Run the documented isolated V32 migration rehearsal and Admin media acceptance checks before an authorized release. The source ZIP excludes local environment files, signing keys, dependency caches and build outputs. Supply staging or production settings through the approved deployment environment.
+
+## V2.3 checkpoint verification
+
+Use isolated staging only for this checkpoint. Exercise V33 and legacy/current flows before any deployment decision. The updated clients can work with the old preview shape during a staged rollout. Only the updated backend returns and checks a signed quote. Restore authorized Firebase and Maps settings separately if testing mobile integrations. Production deployment and final Android artifacts require separate approval.
+
+## V54 notes (2026-12-13)
+
+* **Flyway:** V54 is the latest versioned migration. `R__reporting_views.sql` reads `categories.name_hi` (V54), so never deploy this build with `SPRING_FLYWAY_TARGET` below 54; Flyway always runs repeatables.
+* **Backend runtime:** Spring Boot 3.5.16. Set `SERVER_ADDRESS` only when a non-default bind is needed. Production config is unchanged apart from that.
+* **Flutter builds:** release builds need `--dart-define=APP_ENV=production` (uses `https://dialoo.onrender.com/api/v1`) or `--dart-define=API_BASE_URL=https://...`. Without one, the app shows a configuration error, and Gradle refuses the release task.
+* **Signing:** put the existing Dialoo key in `android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; git-ignored). A release build without it fails unless `DIALOO_ALLOW_DEBUG_SIGNING=true` is set for a deliberate non-store build.
+* **Web:** `npm run dev` binds 127.0.0.1 (`npm run dev:lan` for LAN devices). Check `apps/web/.env.production` before any build, because `vite build` embeds its `VITE_API_URL`.

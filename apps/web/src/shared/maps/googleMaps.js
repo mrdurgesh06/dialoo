@@ -1,3 +1,4 @@
+import { localError } from '../localError.js';
 /**
  * Loads the Google Maps JavaScript API once per page (billed as one map load per Map instance, so screens create ONE map and move markers).
  * The key is the browser key: restrict it to your web origins (HTTP referrers) and to Maps JavaScript API + Places API (New).
@@ -12,7 +13,7 @@ let authFailed = false;
 export const mapsAuthFailed = () => authFailed;
 
 export function loadGoogleMaps(lang = 'en') {
-  if (!KEY) return Promise.reject(Object.assign(new Error('Google Maps key is not configured'), { code: 'NO_KEY' }));
+  if (!KEY) return Promise.reject(Object.assign(new Error(localError('Google Maps key is not configured')), { code: 'NO_KEY' }));
   if (typeof window !== 'undefined' && window.google && window.google.maps && window.google.maps.importLibrary) return Promise.resolve(window.google.maps);
   if (loading) return loading;
   loading = new Promise((resolve, reject) => {
@@ -22,7 +23,7 @@ export function loadGoogleMaps(lang = 'en') {
     const s = document.createElement('script');
     s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(KEY)}&v=weekly&loading=async&language=${lang === 'hi' ? 'hi' : 'en'}&region=IN&callback=${cb}`;
     s.async = true; s.defer = true;
-    s.onerror = () => { loading = null; reject(Object.assign(new Error('Could not load Google Maps'), { code: 'LOAD_FAILED' })); };
+    s.onerror = () => { loading = null; reject(Object.assign(new Error(localError('Could not load Google Maps')), { code: 'LOAD_FAILED' })); };
     document.head.appendChild(s);
   });
   return loading;

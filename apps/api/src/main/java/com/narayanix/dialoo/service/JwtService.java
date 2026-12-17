@@ -67,7 +67,7 @@ public class JwtService {
   /** Short-lived step proof (typ = mfa | pwreset | pwchange). It is NOT an access token and cannot call any API. */
   public String createChallenge(String subject, String type, long seconds) {
     Instant now = Instant.now();
-    return Jwts.builder().subject(subject).claim("typ", type).issuedAt(Date.from(now))
+    return Jwts.builder().subject(subject).id(java.util.UUID.randomUUID().toString()).claim("typ", type).issuedAt(Date.from(now))
       .expiration(Date.from(now.plusSeconds(seconds))).signWith(key).compact();
   }
 

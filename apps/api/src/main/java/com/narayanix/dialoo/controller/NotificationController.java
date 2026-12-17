@@ -1,6 +1,7 @@
 package com.narayanix.dialoo.controller;
 
 import com.narayanix.dialoo.service.CurrentUser;
+import com.narayanix.dialoo.media.ProfileMediaService;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,10 +13,11 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/v1")
 public class NotificationController {
   private final JdbcTemplate db; private final CurrentUser me;
-  public NotificationController(JdbcTemplate db, CurrentUser me) { this.db = db; this.me = me; }
+  private final ProfileMediaService profiles;
+  public NotificationController(JdbcTemplate db, CurrentUser me, ProfileMediaService profiles) { this.db = db; this.me = me; this.profiles = profiles; }
 
   @GetMapping("/subscription-plans") public List<Map<String, Object>> plans() {
-    return db.queryForList("SELECT id,name,price,billing_period,features,request_limit FROM subscription_plans WHERE active=TRUE ORDER BY price");
+    return db.queryForList("SELECT id,name,name_hi,price,billing_period,features,features_hi,request_limit FROM subscription_plans WHERE active=TRUE ORDER BY price");
   }
 
   @GetMapping("/feature-flags") public Map<String, Boolean> flags() {
@@ -32,20 +34,43 @@ public class NotificationController {
 
   @GetMapping("/notifications") public Map<String, Object> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, @RequestParam(defaultValue = "false") boolean unreadOnly, Authentication a) {
     long uid = me.id(a); int s = Math.min(Math.max(size, 1), 50), p = Math.max(page, 0); String aud = audienceFilter(a);
-    var items = db.queryForList("SELECT id,type,title,body,entity_type,entity_id,audience,priority,read_at,created_at FROM notifications WHERE user_id=?" + aud + (unreadOnly ? " AND read_at IS NULL" : "") + " ORDER BY id DESC LIMIT ? OFFSET ?", uid, s, p * s);
+    var items = db.queryForList("""
+        SELECT n.id,n.type,n.title,n.body,n.entity_type,n.entity_id,n.audience,n.priority,n.read_at,n.created_at,
+               partner.id AS partner_id,partner.avatar_index
+        FROM notifications n
+        LEFT JOIN bookings b ON n.entity_type='BOOKING' AND b.id=n.entity_id
+          AND b.customer_id=n.user_id AND n.audience='USER' AND ?
+        LEFT JOIN v_provider_search partner ON partner.id=b.provider_id
+        WHERE n.user_id=?
+        """ + aud + (unreadOnly ? " AND n.read_at IS NULL" : "") + " ORDER BY n.id DESC LIMIT ? OFFSET ?",
+        "CUSTOMER".equals(me.actor(a)), uid, s, (long) p * s);
+    profiles.addPartnerArtwork(items,"partner_id","photo_url");
     Long unread = db.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL" + aud, Long.class, uid);
     return Map.of("items", items, "unread", unread == null ? 0 : unread, "page", p, "size", s);
   }
 
+  @GetMapping("/notifications/{id}") public Map<String,Object> detail(@PathVariable long id, Authentication a) {
+    var rows = db.queryForList("""
+        SELECT id,title,body,entity_type,entity_id
+        FROM notifications WHERE id=? AND user_id=?
+        """ + audienceFilter(a), id, me.id(a));
+    if (rows.isEmpty()) throw new com.narayanix.dialoo.service.ForbiddenException("Notification unavailable.");
+    return rows.getFirst();
+  }
+
   @GetMapping("/notifications/unread-count") public Map<String, Object> unread(Authentication a) {
     String aud = audienceFilter(a);
-    Long n = db.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL" + aud, Long.class, me.id(a));
-    Long latest = db.queryForObject("SELECT COALESCE(MAX(id),0) FROM notifications WHERE user_id=?" + aud, Long.class, me.id(a));
-    return Map.of("unread", n == null ? 0 : n, "latestId", latest == null ? 0 : latest);
+    long uid = me.id(a);
+    // One statement keeps both values in the same consistent read snapshot.
+    var counts = db.queryForMap(
+        "SELECT (SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL" + aud
+        + ") AS unread, COALESCE((SELECT id FROM notifications WHERE user_id=?" + aud
+        + " ORDER BY id DESC LIMIT 1),0) AS latestId", uid, uid);
+    return Map.of("unread", ((Number) counts.get("unread")).longValue(), "latestId", ((Number) counts.get("latestId")).longValue());
   }
 
   @PatchMapping("/notifications/{id}/read") public Map<String, Object> markRead(@PathVariable long id, Authentication a) {
-    db.update("UPDATE notifications SET read_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND read_at IS NULL", id, me.id(a));
+    db.update("UPDATE notifications SET read_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND read_at IS NULL" + audienceFilter(a), id, me.id(a));
     return Map.of("id", id, "read", true);
   }
 

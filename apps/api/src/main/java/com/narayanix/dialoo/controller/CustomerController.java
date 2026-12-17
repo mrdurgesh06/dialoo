@@ -3,6 +3,7 @@ package com.narayanix.dialoo.controller;
 import com.narayanix.dialoo.service.AddressService;
 import com.narayanix.dialoo.service.CurrentUser;
 import com.narayanix.dialoo.service.PricingService;
+import com.narayanix.dialoo.service.JwtService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -19,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 /** Signed-in customer extras: checkout price preview, favourites, saved addresses, confirmed service location. */
 @RestController @RequestMapping("/api/v1")
 public class CustomerController {
-  public record PreviewReq(@NotNull Long providerId, Long serviceId, String couponCode) {}
+  public record PreviewReq(@NotNull Long providerId, Long serviceId, String couponCode, Integer requestedMinutes, java.math.BigDecimal requestedQuantity, Double latitude, Double longitude) {}
   /** The first three fields are the original contract (older app versions send only these); everything after isDefault is optional. */
   public record AddressReq(@Pattern(regexp = "HOME|OFFICE|FARM|SHOP|OTHER") String label, @NotBlank @Size(max = 255) String addressLine, Boolean isDefault,
       @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude, @Size(max = 255) String placeId,
@@ -35,14 +36,25 @@ public class CustomerController {
       @Pattern(regexp = "PIN|AREA") String precision, @Pattern(regexp = "SAVED|GPS|SEARCH|MAP|CITY") String source, Long savedAddressId, Long cityId, @Size(max = 255) String placeId, @Size(max = 40) String label) {}
 
   private final JdbcTemplate db; private final CurrentUser me; private final PricingService pricing; private final AddressService addresses;
-  public CustomerController(JdbcTemplate db, CurrentUser me, PricingService pricing, AddressService addresses) { this.db = db; this.me = me; this.pricing = pricing; this.addresses = addresses; }
+  public CustomerController(JdbcTemplate db, CurrentUser me, PricingService pricing, AddressService addresses, JwtService jwt) { this.db = db; this.me = me; this.pricing = pricing; this.addresses = addresses; this.jwt = jwt; }
+
+  private final JwtService jwt;
 
   @PostMapping("/checkout/preview") public Map<String, Object> preview(@Valid @RequestBody PreviewReq r, Authentication a) {
     long uid = me.id(a);
-    if (db.queryForList("SELECT id FROM providers WHERE id=? AND status='APPROVED'", Long.class, r.providerId()).isEmpty()) throw new IllegalArgumentException("Provider not found or not approved");
-    var q = pricing.quote(r.providerId(), r.serviceId(), uid, r.couponCode());
-    return Map.of("serviceAmount", q.serviceAmount(), "visitFee", q.visitFee(), "taxAmount", q.taxAmount(), "discount", q.discount(),
-      "total", q.total(), "couponApplied", q.couponCode() != null, "couponMessage", q.couponMessage() == null ? "" : q.couponMessage());
+    if (db.queryForList("SELECT p.id FROM providers p JOIN users u ON u.id=p.user_id AND u.enabled=TRUE WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", Long.class, r.providerId()).isEmpty()) throw new IllegalArgumentException("Provider not found or not approved");
+    var q = pricing.quote(r.providerId(), r.serviceId(), uid, r.couponCode(), r.requestedMinutes(), r.requestedQuantity(),r.latitude(),r.longitude(),false);
+    String token = jwt.createChallenge(PricingService.quoteSubject(uid, r.providerId(), r.serviceId(), q),
+      PricingService.QUOTE_TYPE, PricingService.QUOTE_SECONDS);
+    var result = new java.util.LinkedHashMap<String,Object>(Map.of(
+      "quoteToken", token, "quoteValidSeconds", PricingService.QUOTE_SECONDS, "revenueMode", "FREE",
+      "serviceAmount", q.serviceAmount(), "visitFee", q.visitFee(), "taxAmount", q.taxAmount(), "discount", q.discount(),
+      "total", q.total(), "couponApplied", q.couponCode() != null, "couponMessage", q.couponMessage() == null ? "" : q.couponMessage()));
+    if (q.inspection() != null) result.put("inspectionPolicy", q.inspection());
+    if (q.basis() != null) result.put("pricingBasis",q.basis());
+    if (q.location() != null) result.put("locationPolicy",q.location());
+    if (q.appliedTax()!=null) result.put("taxTreatment",q.appliedTax().mode());
+    return result;
   }
 
   @GetMapping("/me/favourites") public List<Long> favourites(Authentication a) {

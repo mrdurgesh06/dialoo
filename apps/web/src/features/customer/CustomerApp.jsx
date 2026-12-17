@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronsLeft, ChevronsRight, ClipboardList, Compass, House, Languages, UserRound } from 'lucide-react';
+import { ChevronRight, ChevronsLeft, ChevronsRight, ClipboardList, Compass, House, Languages, UserRound } from 'lucide-react';
 import LoginPage from '../auth/LoginPage.jsx';
 import { authApi, catalogApi, customerApi, getToken, setSession } from '../../shared/api.js';
 import { LocationProvider, useLocation } from '../../shared/location/LocationProvider.jsx';
@@ -12,19 +12,24 @@ import Checkout from './Checkout.jsx';
 import Home from './Home.jsx';
 import { Bell, NotificationList, SearchBox, useFavourites } from '../../shared/parts.jsx';
 import ProviderPage from '../provider/ProviderPage.jsx';
-import PartnerShell from '../partner/PartnerShell.jsx';
+
 import TermsPage from '../legal/TermsPage.jsx';
 import { Emergency, Profile, Projects, Rentals } from './More.jsx';
-import Tracking from './Tracking.jsx';
+
 import '../../styles/shell.css';
+
+const PartnerShell = React.lazy(() => import('../partner/PartnerShell.jsx'));
+const Tracking = React.lazy(() => import('./Tracking.jsx'));
+function LoadingPage() { return <div className="splash" role="status"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>; }
 
 export default function CustomerApp() {
   const [lang, setLang] = useState(() => localStorage.getItem('dialoo-lang') || 'en');
   const t = useMemo(() => (en, hi) => (lang === 'hi' && hi ? hi : en), [lang]);
-  useEffect(() => localStorage.setItem('dialoo-lang', lang), [lang]);
+  // <html lang> drives screen-reader pronunciation, map/place language, catalogue cache keys and API Accept-Language.
+  useEffect(() => { localStorage.setItem('dialoo-lang', lang); document.documentElement.lang = lang === 'hi' ? 'hi' : 'en'; }, [lang]);
   return (
     <LangContext.Provider value={{ lang, t }}>
-      <ToastHost><Gate lang={lang} setLang={setLang} /></ToastHost>
+      <ToastHost><React.Suspense fallback={<LoadingPage />}><Gate lang={lang} setLang={setLang} /></React.Suspense></ToastHost>
     </LangContext.Provider>
   );
 }
@@ -53,7 +58,7 @@ function Gate({ lang, setLang }) {
   if (view === 'loading') return <div className="splash"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>;
   if (view === 'login') return <LoginPage lang={lang} setLang={setLang} onSuccess={(u) => { setUser(u); setView('app'); go(u.actor === 'PROVIDER' ? '/pro' : '/'); toast(t('Welcome to Dialoo!', 'Dialoo में आपका स्वागत है!'), 'ok'); }} onGuest={() => { sessionStorage.setItem('dialoo-guest', '1'); setView('app'); go('/'); }} />;
   if (role.actor === 'PROVIDER') return <RoleContext.Provider value={role}><PartnerShell lang={lang} setLang={setLang} user={user} onLogout={logout} onSwitchToCustomer={() => switchTo('customer')} /></RoleContext.Provider>;
-  return <RoleContext.Provider value={role}><LocationProvider user={user}><ConsumerShell lang={lang} setLang={setLang} user={user} onNeedLogin={needLogin} onLogout={logout} onUserUpdated={setUser} /></LocationProvider></RoleContext.Provider>;
+  return <RoleContext.Provider value={role}><LocationProvider user={user}><ConsumerShell key={user?.id ?? 'guest'} lang={lang} setLang={setLang} user={user} onNeedLogin={needLogin} onLogout={logout} onUserUpdated={setUser} /></LocationProvider></RoleContext.Provider>;
 }
 
 function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout, onUserUpdated }) {
@@ -101,7 +106,7 @@ function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout, onUserUpdat
   else if (p0 === 'projects') page = <Projects user={user} onNeedLogin={needLogin} city={city} />;
   else if (p0 === 'pro' || p0 === 'become-provider') page = null;
   else if (p0 === 'profile') page = <Profile user={user} onUserUpdated={onUserUpdated} favs={favs} onFav={toggleFav} onBook={book} onLogout={logout} onNeedLogin={needLogin} lang={lang} setLang={setLang} />;
-  else page = <div className="empty"><h3>Page not found</h3><button className="btn primary" onClick={() => go('/')}>Home</button></div>;
+  else page = <div className="empty"><h3>{t('Page not found', 'पेज नहीं मिला')}</h3><button className="btn primary" onClick={() => go('/')}>{t('Home', 'होम')}</button></div>;
 
   const nav = [['/', House, t('Home', 'होम'), !p0], ['/browse', Compass, t('Explore', 'खोजें'), p0 === 'browse'], ['/bookings', ClipboardList, t('Bookings', 'बुकिंग'), p0 === 'bookings' || p0 === 'booking'], ['/profile', UserRound, t('Account', 'अकाउंट'), p0 === 'profile']];
   const navButtons = nav.map(([to, Icon, label, on]) => <button key={to} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={() => go(to)}><Icon size={20} strokeWidth={on ? 2.4 : 2} aria-hidden="true" /><span>{label}</span></button>);
@@ -119,31 +124,31 @@ function ConsumerShell({ lang, setLang, user, onNeedLogin, onLogout, onUserUpdat
     <div className={`shell app-shell ${collapsed ? 'collapsed' : ''}`}>
       <OfflineBanner />
       <header className="topbar">
-        <button className="brand" onClick={() => go('/')} aria-label="Dialoo home"><img src="/dialoo-logo-wide.webp" alt="Dialoo" /></button>
+        <button className="brand" onClick={() => go('/')} aria-label={t('Dialoo home', 'Dialoo होम')}><img src="/dialoo-logo-wide.webp" alt="Dialoo" /></button>
         <button className="icon-btn side-toggle" onClick={toggleSidebar} aria-label={collapsed ? t('Expand sidebar', 'साइडबार खोलें') : t('Collapse sidebar', 'साइडबार छोटा करें')} aria-expanded={!collapsed}>{collapsed ? <ChevronsRight size={19} aria-hidden="true" /> : <ChevronsLeft size={19} aria-hidden="true" />}</button>
         <LocationSelector />
         <div className="top-search"><SearchBox value={q} onChange={setQ} onSubmit={(v) => go(`/browse?q=${encodeURIComponent(v)}`)} /></div>
         <div className="top-actions">
-          <button className="icon-btn lang" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label="Change language"><Languages size={17} aria-hidden="true" /><span>{lang === 'en' ? 'हि' : 'EN'}</span></button>
+          <button className="icon-btn lang" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label={t('Change language', 'भाषा बदलें')}><Languages size={17} aria-hidden="true" /><span>{lang === 'en' ? 'हि' : 'EN'}</span></button>
           {user ? <><Bell signedIn={!!user} onOpen={() => setBell(true)} /><button className="avatar-btn" onClick={() => go('/profile')} aria-label={t('My account', 'मेरा अकाउंट')} title={user.full_name}>{initials}</button></> : <button className="btn primary sm" onClick={needLogin}>{t('Sign in', 'साइन इन')}</button>}
         </div>
       </header>
       <aside className="sidenav">
-        <button className="side-brand" onClick={() => go('/')} aria-label="Dialoo home"><img className="logo-wide" src="/dialoo-logo-wide.webp" alt="Dialoo" /><img className="logo-mark" src="/dialoo-mark.webp" alt="" /></button>
-        <nav className="side-nav" aria-label="Main">
+        <button className="side-brand" onClick={() => go('/')} aria-label={t('Dialoo home', 'Dialoo होम')}><img className="logo-wide" src="/dialoo-logo-wide.webp" alt="Dialoo" /><img className="logo-mark" src="/dialoo-mark.webp" alt="" /></button>
+        <nav className="side-nav" aria-label={t('Main', 'मुख्य नेविगेशन')}>
           {sideMain.map(sideItem)}
           <hr className="side-sep" />
           {sideMore.map(sideItem)}
         </nav>
       </aside>
-      <main className={`content ${!p0 || p0 === 'browse' || p0 === 'pro' ? 'wide' : 'narrow'}`}>{(!p0 || p0 === 'browse' || p0 === 'profile') && <LocationNotices />}{page}</main>
+      <main className={`content ${!p0 || p0 === 'browse' || p0 === 'pro' ? 'wide' : 'narrow'}`}>{(!p0 || p0 === 'browse' || p0 === 'profile') && <LocationNotices />}{<React.Suspense fallback={<LoadingPage />}>{page}</React.Suspense>}</main>
 
       {live && p0 !== 'booking' && (
         <button className="live-bar" onClick={() => go(`/booking/${live.id}`)}>
           <span className="pulse" /><div><b>{live.business_name}</b><em>{active.length > 1 ? `${active.length} ${t('active bookings', 'चालू बुकिंग')}` : `#${live.booking_code}`}</em></div><StatusBadge status={live.status} /><i>{t('Track', 'ट्रैक')}<ChevronRight size={16} aria-hidden="true" /></i>
         </button>
       )}
-      <nav className="bottomnav" aria-label="Main">{navButtons}</nav>
+      <nav className="bottomnav" aria-label={t('Main', 'मुख्य नेविगेशन')}>{navButtons}</nav>
 
       <Sheet open={bell} onClose={() => setBell(false)} title={t('Notifications', 'सूचनाएँ')}><NotificationList onNavigate={(n) => { setBell(false); if (n.entity_type === 'BOOKING') go(`/booking/${n.entity_id}`); }} /></Sheet>
       <Checkout target={target} user={user} onClose={() => setTarget(null)} />

@@ -1,3 +1,4 @@
+import PartnerTaxEligibility from './PartnerTaxEligibility.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ProviderAvatar } from '../../shared/parts.jsx';
 import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
@@ -124,6 +125,7 @@ export function ProvidersPage({ can }) {
             <p className="muted">{p.category} · {p.city} · {p.years_experience || 0} yrs · from {money(p.price_from)}</p>
             <p>{p.full_name} · <a href={`tel:${p.phone}`}>{p.phone}</a></p><p className="muted small">{p.address}</p>{p.description && <p className="small">“{p.description}”</p>}
             <p className="muted small">ID {p.public_id} · <Star size={12} fill="currentColor" aria-hidden="true" style={{ verticalAlign: '-1px' }} /> {Number(p.average_rating).toFixed(1)} ({p.review_count}) · {p.completed_jobs_count} jobs · applied {timeAgo(p.created_at)}</p>
+            {can('SETTINGS_MANAGE') && <PartnerTaxEligibility providerId={p.id} />}
             {can('PROVIDER_APPROVE') && <div className="row gap wrap">
               {p.status !== 'APPROVED' && <button className="adm-btn sm" onClick={() => setAct({ p, to: 'APPROVED' })}>Approve</button>}
               {p.status === 'PENDING' && <button className="adm-btn danger-o sm" onClick={() => setAct({ p, to: 'REJECTED' })}>Reject</button>}

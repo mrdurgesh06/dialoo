@@ -47,11 +47,12 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     if (!(acc.getUser() instanceof WsUser user)) throw new MessageDeliveryException("UNAUTHORIZED");
 
     if (cmd == StompCommand.SUBSCRIBE) {
+      if (user.expired()) throw new MessageDeliveryException("TOKEN_EXPIRED");
       String dest = acc.getDestination();
       if (dest == null) throw new MessageDeliveryException("FORBIDDEN");
       Matcher m = BOOKING_TOPIC.matcher(dest);
       if (m.matches()) { authorizeBooking(user, Long.parseLong(m.group(1))); return message; }
-      if (dest.startsWith("/user/queue/")) return message;
+      if (List.of("/user/queue/bookings", "/user/queue/errors", "/user/queue/tracking").contains(dest)) return message;
       if (dest.equals("/topic/admin/tracking") && user.isStaff()) return message;
       throw new MessageDeliveryException("FORBIDDEN");
     }
@@ -77,7 +78,8 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     List<Map<String, Object>> r = db.queryForList("SELECT b.customer_id, p.user_id AS puid FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=?", bookingId);
     if (r.isEmpty()) throw new MessageDeliveryException("FORBIDDEN");
     long customer = ((Number) r.get(0).get("customer_id")).longValue(), partner = ((Number) r.get(0).get("puid")).longValue();
-    if (user.userId() == customer || user.userId() == partner) return;
+    if ((user.userId() == customer && "CUSTOMER".equals(user.actor())) ||
+        (user.userId() == partner && "PROVIDER".equals(user.actor()))) return;
     if (user.isStaff()) { audit.log(user.userId(), "ADMIN_TRACKING_SUBSCRIBE", "BOOKING", String.valueOf(bookingId), "Subscribed to live tracking", null); return; }
     throw new MessageDeliveryException("FORBIDDEN");
   }

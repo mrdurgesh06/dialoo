@@ -91,6 +91,13 @@ final class AzureBlobStorage implements BlobStorage {
     return delegation;
   }
 
+  @Override public byte[] readPublicBanner(String path, int limit) {
+    requireStorage();
+    var blob=container.getBlobClient(path);
+    if (blob.getProperties().getBlobSize()>limit) return null;
+    return blob.downloadContent().toBytes();
+  }
+
   @Override public void delete(String path) {
     requireStorage();
     try {
