@@ -1,0 +1,6 @@
+# SHA-256  size(bytes)  file — Dialoo 2.3.0 (230), built from commit d5eafca, signed with release cert SHA-256 B8:42:EF:C3:…:8D:CD:6B
+ade05b9046627acd7ce9421761c160bd92e558056be7c50a391ca55bdd652c46  69677307  Dialoo_V2.3.0_Production.apk
+885bb53791aeae0f025deb8b6d9eb21f4ccc5da1374eff510ee83c46929f901f  27481277  Dialoo_V2.3.0_arm64-v8a.apk
+192e5414ce6e5146a341d17a160f30cbd8c3091e762d72012ae4b833b98b4887  25576377  Dialoo_V2.3.0_armeabi-v7a.apk
+eb4a61ec8dea1b497553a082393ebae896e84948ed6d032b75af400eaa8b4e8a  28847761  Dialoo_V2.3.0_x86_64.apk
+4ac1bcfdb1b036110365fea96760eb65b1f82b1d92d12245ab60c6049ca41b41  69285696  Dialoo_V2.3.0.aab
