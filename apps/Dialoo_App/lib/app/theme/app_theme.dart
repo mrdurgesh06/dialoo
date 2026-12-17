@@ -100,7 +100,7 @@ class AppTheme {
           minimumSize: const Size(64, 44),
           tapTargetSize: MaterialTapTargetSize.padded,
           shape: RoundedRectangleBorder(borderRadius: r),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          textStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, fontFamily: family, fontFamilyFallback: fallback),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -110,13 +110,13 @@ class AppTheme {
           foregroundColor: Brand.blue,
           side: const BorderSide(color: Brand.blue, width: 1.5),
           shape: RoundedRectangleBorder(borderRadius: r),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          textStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, fontFamily: family, fontFamilyFallback: fallback),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
               foregroundColor: Brand.blue,
-              textStyle: const TextStyle(fontWeight: FontWeight.w700))),
+              textStyle: TextStyle(fontWeight: FontWeight.w700, fontFamily: family, fontFamilyFallback: fallback))),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(999),
