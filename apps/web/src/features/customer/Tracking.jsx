@@ -1,15 +1,24 @@
 import { ProviderAvatar } from '../../shared/parts.jsx';
 import { AssetGallery, useDraftAssets } from '../../shared/FeatureMedia.jsx';
 import React, { useEffect, useState } from 'react';
+import InspectionQuotations from '../../shared/InspectionQuotations.jsx';
+import AdditionalWork from '../../shared/AdditionalWork.jsx';
 import BookingComplaints from '../../shared/BookingComplaints.jsx';
 import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
 import { customerApi, reviewMediaApi } from '../../shared/api.js';
 import { back, go } from '../../shared/router.js';
 import LiveTrack from './LiveTrack.jsx';
-import { Sheet, Spinner, StatusBadge, STATUS, dateTime, money, useT, useToast, usePolling } from '../../shared/ui.jsx';
+import { Sheet, Spinner, StatusBadge, STATUS, dateTime, loc, money, useT, useToast, usePolling } from '../../shared/ui.jsx';
 import { ArrowLeft, CarFront, Check, CircleCheck, CircleSlash, CircleX, Clock, FileText, Hourglass, MessageCircle, Package, PartyPopper, Phone, SendHorizontal, Star, Wrench } from 'lucide-react';
 
 const STEPS = [['REQUESTED', FileText, 'Placed', 'बुक'], ['ACCEPTED', CircleCheck, 'Accepted', 'स्वीकार'], ['ON_THE_WAY', CarFront, 'On the way', 'रास्ते में'], ['IN_PROGRESS', Wrench, 'Working', 'काम चालू'], ['COMPLETED', PartyPopper, 'Done', 'पूरा']];
+
+function eventTime(value) {
+  if (typeof value !== 'string') return dateTime(value);
+  const utc = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)
+    ? `${value.replace(' ', 'T')}Z` : value;
+  return dateTime(utc);
+}
 
 export default function Tracking({ id, onRebook }) {
   const t = useT(); const toast = useToast();
@@ -38,7 +47,7 @@ export default function Tracking({ id, onRebook }) {
       <button className="link" onClick={back}><ArrowLeft size={16} aria-hidden="true" />{t('Back', 'वापस')}</button>
       <section className={`status-hero ${failed ? 'bad' : b.status === 'COMPLETED' ? 'good' : ''}`}>
         <div className="big"><HeroIcon size={34} aria-hidden="true" /></div>
-        <div><h2>{headline[0]}</h2><p>#{b.booking_code} · {b.category} {b.service_name ? `· ${b.service_name}` : ''}</p>
+        <div><h2>{headline[0]}</h2><p>#{b.booking_code} · {loc(t, b, 'category')} {b.service_name ? `· ${loc(t, b, 'service_name')}` : ''}</p>
           {b.status === 'REQUESTED' && <p className="small">{t('We will notify you the moment they respond.', 'जवाब आते ही हम आपको बताएँगे।')}</p>}
           {b.status === 'ACCEPTED' && <p className="small"><Clock size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {t('Usually arrives in', 'आमतौर पर पहुँचता है')} ~{b.eta_minutes} {t('min', 'मिनट')}</p>}
           {failed && b.cancel_reason && <p className="small">{t('Reason', 'कारण')}: {b.cancel_reason}</p>}
@@ -75,15 +84,17 @@ export default function Tracking({ id, onRebook }) {
         <div className="bill small-bill">
           <div><span>{t('Service', 'सर्विस')}</span><span>{money(b.service_amount)}</span></div><div><span>{t('Visit & platform fee', 'विज़िट फ़ीस')}</span><span>{money(b.visit_fee)}</span></div>
           <div><span>{t('Taxes', 'टैक्स')}</span><span>{money(b.tax_amount)}</span></div>{Number(b.discount_amount) > 0 && <div className="save"><span>{t('Discount', 'छूट')} {b.coupon_code ? `(${b.coupon_code})` : ''}</span><span>− {money(b.discount_amount)}</span></div>}
-          <div className="total"><span>{b.status === 'COMPLETED' ? t('Final amount', 'अंतिम राशि') : t('Estimated total', 'अनुमानित कुल')}</span><span>{money(b.final_amount || b.total_amount)}</span></div>
+          <div className="total"><span>{b.status === 'COMPLETED' ? t('Final amount', 'अंतिम राशि') : t('Estimated total', 'अनुमानित कुल')}</span><span>{money(b.final_amount ?? b.total_amount)}</span></div>
           {b.status === 'COMPLETED' && <div><span>{t('Payment', 'भुगतान')}</span><span className={b.payment_status === 'PAID' ? 'ok' : 'warn'}>{b.payment_status === 'PAID' ? t('Paid', 'चुकाया') : t('Pay the Dialoo Partner directly', 'Dialoo पार्टनर को सीधे भुगतान करें')}</span></div>}
         </div>
       </section>
 
+      <InspectionQuotations key={b.id} booking={b} onChanged={load} />
+      <AdditionalWork key={b.id} booking={b} onChanged={load} />
       <BookingComplaints bookingId={b.id} />
       <BookingPhotoGallery key={b.id} bookingId={b.id} />
       <section className="card"><h3>{t('Timeline', 'टाइमलाइन')}</h3>
-        <ul className="timeline">{(b.timeline || []).slice().reverse().map((e, i) => <li key={i}><b>{STATUS[e.to_status]?.label || e.to_status}</b><span>{dateTime(e.created_at)}{e.actor_role ? ` · ${e.actor_role.toLowerCase()}` : ''}</span>{e.reason && <em>{e.reason}</em>}</li>)}</ul></section>
+        <ul className="timeline">{(b.timeline || []).map((e, i, list) => <li key={i} className={i < list.length - 1 || b.status === 'COMPLETED' ? 'is-complete' : 'is-current'}><b>{STATUS[e.to_status]?.label || e.to_status}</b><span>{eventTime(e.created_at)}{e.actor_role ? ` · ${e.actor_role.toLowerCase()}` : ''}</span>{e.reason && <em>{e.reason}</em>}</li>)}</ul></section>
 
       {active && <button className="btn danger-outline block" onClick={() => setCancel(true)}>{t('Cancel booking', 'बुकिंग रद्द करें')}</button>}
       {b.status === 'COMPLETED' && b.provider_id && <button className="btn primary block" onClick={() => onRebook(b)}>{t('Book again', 'फिर बुक करें')}</button>}
@@ -158,7 +169,7 @@ function ReviewForm({ bookingId, onDone }) {
       className={n <= rating ? 'on' : ''} aria-label={`${n} star`} aria-pressed={n <= rating} onClick={() => setRating(n)}><Star size={30} aria-hidden="true" /></button>)}</div>
     <textarea rows="3" disabled={!editable || busy} value={comment} onChange={(e) => setComment(e.target.value)}
       placeholder={t('Tell others about your experience', 'अपना अनुभव बताएँ')} maxLength={1000} />
-    <AssetGallery assets={existing.media} />
+    <AssetGallery assets={existing.media} onRefresh={() => reviewMediaApi.mine(bookingId).then(setExisting)} />
     {editable && <>
       {existing.media?.length > 0 && <label><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
         {t('Replace existing photos', 'पुरानी फ़ोटो बदलें')}

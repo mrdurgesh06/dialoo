@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { customerApi } from './api.js';
+import { customerApi, getSessionVersion } from './api.js';
 import { acquireStomp } from './trackingClient.js';
+import { scopedRead } from './scopedRead.js';
 
 const DEFAULT_CFG = { gpsIntervalSeconds: 10, staleWarningSeconds: 30, unavailableSeconds: 90 };
 
@@ -23,24 +24,31 @@ export function useTrackingFeed(bookingId, { enabled = true, pollMs = 6000, onJo
   const seqRef = useRef(0); const cb = useRef(onJourneyChange); cb.current = onJourneyChange;
 
   const fetchSnap = useRef(null);
-  fetchSnap.current = async () => {
-    try {
-      const s = await customerApi.tracking(bookingId);
-      setSnap(s); setError(null); if (s.reached) setReached(true);
-      if (s.provider && s.provider.seq > seqRef.current) { seqRef.current = s.provider.seq; setLive({ lat: s.provider.lat, lng: s.provider.lng, heading: s.provider.heading, speed: s.provider.speed, ts: s.provider.updatedAt, seq: s.provider.seq }); }
-      if (s.route) setRouteEv({ route: s.route, remainingMeters: s.remainingMeters, etaMinutes: s.etaMinutes, etaSeconds: s.etaSeconds });
-      return s;
-    } catch (e) { setError(e); return null; }
-  };
-
   useEffect(() => {
     if (!enabled || !bookingId) return undefined;
     seqRef.current = 0; setLive(null); setRouteEv(null); setSnap(null); setReached(false);
+    setError(null);
+    const session = getSessionVersion();
+    const read = scopedRead((signal) => customerApi.tracking(bookingId, signal), {
+      current: () => getSessionVersion() === session,
+      apply(s) {
+        setSnap(s); setError(null); if (s.reached) setReached(true);
+        if (s.provider && s.provider.seq > seqRef.current) {
+          seqRef.current = s.provider.seq;
+          setLive({ lat: s.provider.lat, lng: s.provider.lng, heading: s.provider.heading,
+            speed: s.provider.speed, ts: s.provider.updatedAt, seq: s.provider.seq });
+        }
+        if (s.route) setRouteEv({ route: s.route, remainingMeters: s.remainingMeters,
+          etaMinutes: s.etaMinutes, etaSeconds: s.etaSeconds });
+      },
+      fail: setError,
+    });
+    fetchSnap.current = read.run;
     let dead = false; let unsub = null;
     fetchSnap.current();
-    const handle = acquireStomp((s) => { if (dead) return; setLink(s === 'connected' ? 'ws' : s === 'connecting' ? 'connecting' : 'reconnecting'); if (s === 'connected') fetchSnap.current(); });
+    const handle = acquireStomp((s) => { if (dead || !read.active()) return; setLink(s === 'connected' ? 'ws' : s === 'connecting' ? 'connecting' : 'reconnecting'); if (s === 'connected') fetchSnap.current(); });
     unsub = handle.client.subscribe(`/topic/bookings/${bookingId}/tracking`, (m) => {
-      if (dead || !m) return;
+      if (!read.active() || !m) return;
       if (m.type === 'location') {
         if (m.seq <= seqRef.current) return;      // duplicate / out-of-order frame
         seqRef.current = m.seq;
@@ -51,18 +59,24 @@ export function useTrackingFeed(bookingId, { enabled = true, pollMs = 6000, onJo
       } else if (m.type === 'route') {
         setRouteEv({ route: m.route, remainingMeters: m.remainingMeters, etaMinutes: m.etaMinutes, etaSeconds: m.etaSeconds });
       } else if (m.type === 'arrived' || m.type === 'ended' || m.type === 'started') {
-        fetchSnap.current().then((s) => cb.current && cb.current(m.type, s));
+        read.run().then((s) => { if (s && read.active()) cb.current?.(m.type, s); });
       }
     });
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { dead = true; clearInterval(tick); if (unsub) unsub(); handle.release(); };
+    const visible = () => { if (document.visibilityState === 'visible') read.run(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      dead = true; read.close(); fetchSnap.current = null;
+      document.removeEventListener('visibilitychange', visible);
+      clearInterval(tick); if (unsub) unsub(); handle.release();
+    };
   }, [bookingId, enabled]);
 
   // polling fallback: only while the socket is not connected
   const wsUp = link === 'ws';
   useEffect(() => {
     if (!enabled || !bookingId || wsUp) return undefined;
-    const id = setInterval(() => { if (document.visibilityState === 'visible') fetchSnap.current(); }, pollMs);
+    const id = setInterval(() => { if (document.visibilityState === 'visible') fetchSnap.current?.(); }, pollMs);
     return () => clearInterval(id);
   }, [enabled, bookingId, wsUp, pollMs]);
 
@@ -75,6 +89,6 @@ export function useTrackingFeed(bookingId, { enabled = true, pollMs = 6000, onJo
   return {
     snap, journey, provider: live, route: routeEv && routeEv.route ? routeEv.route.coordinates : null, remainingMeters: routeEv ? routeEv.remainingMeters : null,
     etaMinutes: routeEv ? routeEv.etaMinutes : null, link: wsUp ? 'ws' : link === 'connecting' ? 'connecting' : (error ? 'poll-error' : 'poll'),
-    connection, ageSeconds, reached, arrived: journey === 'ARRIVED' || !!(snap && snap.arrived), ended: journey === 'ENDED', error, refresh: () => fetchSnap.current(), cfg,
+    connection, ageSeconds, reached, arrived: journey === 'ARRIVED' || !!(snap && snap.arrived), ended: journey === 'ENDED', error, refresh: () => fetchSnap.current?.(), cfg,
   };
 }

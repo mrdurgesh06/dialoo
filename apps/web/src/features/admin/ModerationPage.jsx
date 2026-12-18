@@ -34,7 +34,7 @@ export default function ModerationPage({ can, portfolio = false }) {
     {rows.map((row) => <section key={row.id}>
       <h4>{row.business_name} · {portfolio ? row.title : `★ ${row.rating}`}</h4>
       <p>{portfolio ? row.description : row.comment}</p>
-      <AssetGallery assets={row.media} />
+      <AssetGallery assets={row.media} onRefresh={load} />
       {(portfolio ? ['APPROVED', 'REJECTED'] : statuses).filter((status) => status !== state).map((status) =>
         <button key={status} className="adm-btn sm" disabled={busy} onClick={() => decide(row.id, status)}>{status}</button>)}
     </section>)}

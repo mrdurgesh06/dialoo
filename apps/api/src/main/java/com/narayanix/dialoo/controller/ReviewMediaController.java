@@ -111,7 +111,8 @@ public class ReviewMediaController {
   }
 
   private List<Map<String,Object>> withMedia(List<Map<String,Object>> rows) {
-    for (var row:rows) row.put("media", media.list(Purpose.REVIEW,id(row)));
+    var assets = media.listByParent(Purpose.REVIEW, rows.stream().map(ReviewMediaController::id).toList());
+    for (var row:rows) row.put("media", assets.getOrDefault(id(row), List.of()));
     return rows;
   }
 

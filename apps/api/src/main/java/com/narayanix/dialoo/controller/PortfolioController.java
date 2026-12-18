@@ -46,7 +46,7 @@ public class PortfolioController {
   @GetMapping("/providers/{providerId}/portfolio")
   public ResponseEntity<List<Map<String,Object>>> publicList(@PathVariable long providerId) {
     return response(withMedia(db.queryForList("""
-        SELECT w.id,w.title,w.description,w.completed_on,w.category_id,c.name AS category
+        SELECT w.id,w.title,w.description,w.completed_on,w.category_id,c.name AS category,c.name_hi AS category_hi
         FROM partner_portfolio w JOIN v_provider_search p ON p.id=w.provider_id
         JOIN categories c ON c.id=w.category_id
         WHERE w.provider_id=? AND w.visible=TRUE AND w.moderation='APPROVED'
@@ -141,7 +141,9 @@ public class PortfolioController {
   }
 
   private List<Map<String,Object>> withMedia(List<Map<String,Object>> rows) {
-    for (var row : rows) row.put("media", media.list(Purpose.PORTFOLIO, ((Number) row.get("id")).longValue()));
+    var assets = media.listByParent(Purpose.PORTFOLIO, rows.stream()
+        .map(row -> ((Number) row.get("id")).longValue()).toList());
+    for (var row : rows) row.put("media", assets.getOrDefault(((Number) row.get("id")).longValue(), List.of()));
     return rows;
   }
 

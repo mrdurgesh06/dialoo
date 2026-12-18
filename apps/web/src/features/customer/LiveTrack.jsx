@@ -67,7 +67,7 @@ export default function LiveTrack({ booking, onChat, onJourneyChange }) {
       </div>
 
       <div className="trk-partner">
-        <ProviderAvatar p={partner ? { ...partner, avatar_index: b.avatar_index } : b} className="trk-avatar" size={42} fallback={partner?.avatarEmoji || (name || 'D')[0]} />
+        <ProviderAvatar p={partner ? { ...b, ...partner, photo_url: partner.photo_url ?? b.photo_url, avatar_index: partner.avatar_index ?? b.avatar_index } : b} className="trk-avatar" size={42} fallback={partner?.avatarEmoji || (name || 'D')[0]} />
         <div className="trk-pname">
           <b>{name}</b>
           <span>{partner?.verified && <><ShieldCheck size={13} aria-hidden="true" /> {t('Verified', 'वेरिफ़ाइड')} · </>}{partner && Number(partner.rating) > 0 && <><Star size={12} fill="currentColor" aria-hidden="true" /> {Number(partner.rating).toFixed(1)}</>}</span>

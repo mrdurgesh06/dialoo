@@ -19,23 +19,27 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequestMapping("/api/v1")
 public class CatalogController {
   private final JdbcTemplate db;
+  private final com.narayanix.dialoo.service.ServiceAreaService areas;
+  private final com.narayanix.dialoo.service.PricingService pricing;
+  private final com.narayanix.dialoo.service.SettingsService settings;
   private final BannerMedia bannerMedia;
   private final FeatureMedia media;
   private final ProfileMediaService profiles;
-  public CatalogController(JdbcTemplate db, BannerMedia bannerMedia, FeatureMedia media, ProfileMediaService profiles) { this.profiles=profiles; this.db = db; this.bannerMedia = bannerMedia; this.media = media; }
+  public CatalogController(JdbcTemplate db, BannerMedia bannerMedia, FeatureMedia media, ProfileMediaService profiles, com.narayanix.dialoo.service.ServiceAreaService areas,
+      com.narayanix.dialoo.service.PricingService pricing, com.narayanix.dialoo.service.SettingsService settings) { this.areas=areas; this.pricing=pricing; this.settings=settings; this.profiles=profiles; this.db = db; this.bannerMedia = bannerMedia; this.media = media; }
 
   @GetMapping("/health") public Map<String, Object> health() {
     return Map.of("status", "UP", "service", "Dialoo API", "apiVersion", "v2", "time", java.time.Instant.now().toString());
   }
 
   @GetMapping("/categories") public List<Map<String, Object>> categories() {
-    return db.queryForList("SELECT c.id,c.name,c.slug,c.icon,c.description,c.is_featured,c.eta_minutes,c.base_visit_fee," +
+    return db.queryForList("SELECT c.id,c.name,c.name_hi,c.slug,c.icon,c.description,c.description_hi,c.is_featured,c.eta_minutes,c.base_visit_fee," +
       "(SELECT COUNT(*) FROM providers p WHERE p.category_id=c.id AND p.status='APPROVED') AS provider_count " +
       "FROM categories c WHERE c.active=TRUE ORDER BY c.display_order,c.name");
   }
 
   @GetMapping("/categories/{slug}/services") public List<Map<String, Object>> services(@PathVariable String slug) {
-    return db.queryForList("SELECT s.id,s.name,s.slug,s.description,s.base_price,s.duration_minutes FROM services s JOIN categories c ON c.id=s.category_id WHERE c.slug=? AND s.is_active=TRUE ORDER BY s.base_price", slug);
+    return db.queryForList("SELECT s.id,s.name,s.name_hi,s.slug,s.description,s.description_hi,s.base_price,s.duration_minutes FROM services s JOIN categories c ON c.id=s.category_id WHERE c.slug=? AND s.is_active=TRUE ORDER BY s.base_price", slug);
   }
 
   @GetMapping("/cities") public List<Map<String, Object>> cities() {
@@ -47,14 +51,20 @@ public class CatalogController {
     if (!List.of("APP", "WEB", "BOTH").contains(platform)) throw new IllegalArgumentException("Invalid banner platform.");
     var rows = db.queryForList("""
         SELECT id, title, subtitle, emoji, gradient, cta_label, target_category_slug, coupon_code,
-          presentation, mobile_blob_path, desktop_blob_path
+          presentation, mobile_blob_path, desktop_blob_path, DATE_FORMAT(ends_at,'%Y-%m-%dT%H:%i:%sZ') AS expires_at_utc
         FROM banners
         WHERE is_active=TRUE AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP())
           AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP())
           AND (presentation IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(presentation, '$.platform')) IN ('BOTH', ?))
         ORDER BY display_order, id
-        """, platform).stream().map(bannerMedia::display).toList();
+        """, platform).stream().map(bannerMedia::publicDisplay).toList();
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows);
+  }
+
+  @GetMapping("/banners/{id}/public-artwork/{variant}")
+  public ResponseEntity<Map<String,Object>> publicBannerArtwork(@PathVariable long id,@PathVariable String variant,
+      @RequestParam String platform) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(bannerMedia.publicArtwork(id,variant,platform));
   }
 
   @GetMapping("/coupons/available") public List<Map<String, Object>> coupons() {
@@ -69,13 +79,14 @@ public class CatalogController {
     var partners=db.queryForList("SELECT id,business_name,category,avatar_emoji,avatar_index FROM v_provider_search WHERE business_name LIKE ? ORDER BY average_rating DESC LIMIT 4",like);
     profiles.addPartnerArtwork(partners,"id","photo_url");
     return Map.of(
-      "categories", db.queryForList("SELECT name,slug,icon FROM categories WHERE active=TRUE AND (name LIKE ? OR description LIKE ?) ORDER BY display_order LIMIT 4", like, like),
-      "services", db.queryForList("SELECT s.name,s.base_price,c.slug AS category_slug,c.icon FROM services s JOIN categories c ON c.id=s.category_id WHERE s.is_active=TRUE AND s.name LIKE ? ORDER BY s.name LIMIT 5", like),
+      "categories", db.queryForList("SELECT name,name_hi,slug,icon FROM categories WHERE active=TRUE AND (name LIKE ? OR description LIKE ? OR name_hi LIKE ? OR description_hi LIKE ?) ORDER BY display_order LIMIT 4", like, like, like, like),
+      "services", db.queryForList("SELECT s.name,s.name_hi,s.base_price,c.slug AS category_slug,c.icon FROM services s JOIN categories c ON c.id=s.category_id WHERE s.is_active=TRUE AND (s.name LIKE ? OR s.name_hi LIKE ?) ORDER BY s.name LIMIT 5", like, like),
       "providers", partners);
   }
 
   @GetMapping("/providers") public List<Map<String, Object>> providers(
       @RequestParam(required = false) Long categoryId, @RequestParam(required = false) String categorySlug,
+      @RequestParam(required = false) Long serviceId, @RequestParam(required = false) Integer minExperience,
       @RequestParam(required = false) String city, @RequestParam(required = false) Long cityId,
       @RequestParam(required = false) String q, @RequestParam(required = false) Boolean available,
       @RequestParam(required = false) Boolean verified, @RequestParam(required = false) BigDecimal minRating,
@@ -83,38 +94,108 @@ public class CatalogController {
       @RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng,
       @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
       @RequestParam(defaultValue = "best") String sort) {
-    boolean geo = lat != null && lng != null;
+    if (!com.narayanix.dialoo.service.AddressRules.validCoordinates(lat,lng)) throw new IllegalArgumentException("Invalid discovery pin.");
+    boolean geo = lat != null;
+    String slug=categorySlug==null || categorySlug.isBlank() ? null : categorySlug;
+    boolean categoryComparison=serviceId==null && (categoryId!=null || slug!=null);
+    var area=geo && (serviceId!=null || categoryComparison) ? areas.nearestCity(lat,lng) : null;
+    if (area!=null && !area.covered()) return List.of();
+    var location=serviceId==null ? null : pricing.discoveryPolicy(serviceId,area,lat,lng);
     String distance = geo ? "ROUND(6371*2*ASIN(SQRT(POWER(SIN(RADIANS(latitude-?)/2),2)+COS(RADIANS(?))*COS(RADIANS(latitude))*POWER(SIN(RADIANS(longitude-?)/2),2))),1)" : "NULL";
-    StringBuilder sb = new StringBuilder("SELECT v.*, " + distance + " AS distance_km FROM v_provider_search v WHERE 1=1");
+    String rate = categoryComparison ? "category_rates.bookable_rate" : serviceId == null ? "v.price_from" : "offer.price";
     List<Object> args = new ArrayList<>();
     if (geo) { args.add(lat); args.add(lat); args.add(lng); }
+    StringBuilder sb = new StringBuilder("SELECT v.*, " + distance + " AS distance_km");
+    if (serviceId != null) sb.append(", offer.price AS selected_service_price, pricing.pricing_type, pricing.unit_label");
+    if (categoryComparison) sb.append(", category_rates.bookable_rate");
+    sb.append(" FROM v_provider_search v");
+    if (categoryComparison) {
+      var categoryServices=db.queryForList("""
+        SELECT s.id FROM services s JOIN categories c ON c.id=s.category_id
+        WHERE s.is_active=TRUE AND (? IS NULL OR c.id=?) AND (? IS NULL OR c.slug=?)
+        """,Long.class,categoryId,categoryId,slug,slug);
+      if (categoryServices.isEmpty()) return List.of();
+      sb.append(" JOIN (SELECT provider_id, MIN(price) AS bookable_rate FROM v_bookable_service_offers offer WHERE ");
+      var predicates=new ArrayList<String>();
+      for (long id : categoryServices) {
+        var policy=pricing.discoveryPolicy(id,area,lat,lng);
+        String predicate="(service_id=?";
+        args.add(id);
+        predicates.add(predicate+locationRateCondition(policy,args)+")");
+      }
+      sb.append(String.join(" OR ",predicates)).append(" GROUP BY provider_id) category_rates ON category_rates.provider_id=v.id");
+    }
+    if (serviceId != null) sb.append(" JOIN v_bookable_service_offers offer ON offer.provider_id=v.id AND offer.service_id=? JOIN services pricing ON pricing.id=offer.service_id");
+    sb.append(" WHERE 1=1");
+    if (serviceId != null) args.add(serviceId);
+    sb.append(locationRateCondition(location,args));
+    if (area!=null && settings.getInt("BOOKING_ENFORCE_PROVIDER_RADIUS",0)==1) {
+      sb.append(" AND (v.latitude IS NULL OR v.longitude IS NULL OR NOT EXISTS (SELECT 1 FROM providers p WHERE p.id=v.id AND p.service_radius_km IS NOT NULL AND ")
+        .append(distance.substring(6,distance.length()-3).replace("latitude","v.latitude").replace("longitude","v.longitude"))
+        .append(">p.service_radius_km))");
+      args.add(lat);args.add(lat);args.add(lng);
+    }
+    if (minExperience != null) { sb.append(" AND v.years_experience>=?"); args.add(minExperience); }
     if (categoryId != null) { sb.append(" AND v.category_id=?"); args.add(categoryId); }
     if (categorySlug != null && !categorySlug.isBlank()) { sb.append(" AND v.category_slug=?"); args.add(categorySlug); }
     if (cityId != null) { sb.append(" AND v.city_id=?"); args.add(cityId); }
     if (city != null && !city.isBlank()) { sb.append(" AND LOWER(v.city)=LOWER(?)"); args.add(city.trim()); }
     if (q != null && !q.isBlank()) {
       String like = "%" + q.trim().replace("%", "").replace("_", "") + "%";
-      sb.append(" AND (v.business_name LIKE ? OR v.description LIKE ? OR v.category LIKE ? OR EXISTS (SELECT 1 FROM provider_services ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=v.id AND s.name LIKE ?))");
-      args.add(like); args.add(like); args.add(like); args.add(like);
+      sb.append(" AND (v.business_name LIKE ? OR v.description LIKE ? OR v.category LIKE ? OR v.category_hi LIKE ? OR EXISTS (SELECT 1 FROM v_bookable_service_offers ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=v.id AND (s.name LIKE ? OR s.name_hi LIKE ?)))");
+      args.add(like); args.add(like); args.add(like); args.add(like); args.add(like); args.add(like);
     }
     if (available != null && available) sb.append(" AND v.available_now=TRUE");
     if (verified != null && verified) sb.append(" AND v.verified=TRUE");
     if (emergency != null && emergency) sb.append(" AND v.emergency_available=TRUE");
     if (minRating != null) { sb.append(" AND v.average_rating>=?"); args.add(minRating); }
-    if (maxPrice != null) { sb.append(" AND v.price_from<=?"); args.add(maxPrice); }
+    if (maxPrice != null) { sb.append(" AND ").append(rate).append("<=?"); args.add(maxPrice); }
     String order = switch (sort.toLowerCase(Locale.ROOT)) {
       case "rating" -> " ORDER BY v.average_rating DESC, v.review_count DESC, v.id DESC";
-      case "price" -> " ORDER BY v.price_from ASC, v.id DESC";
+      case "price" -> " ORDER BY " + rate + " ASC, v.id DESC";
       case "experience" -> " ORDER BY v.years_experience DESC, v.id DESC";
       case "fastest" -> " ORDER BY v.available_now DESC, v.avg_response_minutes ASC, v.id DESC";
       case "nearest" -> geo ? " ORDER BY (distance_km IS NULL), distance_km ASC, v.available_now DESC, v.id DESC" : " ORDER BY v.id DESC";
       default -> " ORDER BY v.available_now DESC, v.verified DESC, v.average_rating DESC, v.completed_jobs_count DESC, v.id DESC";
     };
     int safeSize = Math.min(Math.max(size, 1), 50), safePage = Math.max(page, 0);
-    sb.append(order).append(" LIMIT ? OFFSET ?"); args.add(safeSize); args.add(safePage * safeSize);
+    sb.append(order).append(" LIMIT ? OFFSET ?"); args.add(safeSize); args.add((long) safePage * safeSize);
     List<Map<String, Object>> rows = db.queryForList(sb.toString(), args.toArray());
     profiles.addPartnerArtwork(rows,"id","photo_url");
-    rows.forEach(r -> r.remove("user_id"));
+    rows.forEach(r -> {
+      r.remove("user_id");
+      if (categoryComparison) r.put("price_from",r.remove("bookable_rate"));
+      if (location!=null) {
+        r.put("selected_location_policy_id",location.id());
+        r.put("selected_travel_charge",location.travel());
+      }
+    });
+    return rows;
+  }
+
+  private String locationRateCondition(com.narayanix.dialoo.service.PricingService.LocationPolicy policy,List<Object> args) {
+    if (policy==null || (policy.minimum()==null && policy.maximum()==null)) return "";
+    StringBuilder sql=new StringBuilder(" AND ((1=1");
+    if (policy.minimum()!=null) { sql.append(" AND offer.price>=?"); args.add(policy.minimum()); }
+    if (policy.maximum()!=null) { sql.append(" AND offer.price<=?"); args.add(policy.maximum()); }
+    args.add(policy.id());
+    return sql.append("""
+      ) OR EXISTS (SELECT 1 FROM partner_price_exceptions e
+        WHERE e.provider_id=offer.provider_id AND e.service_id=offer.service_id
+          AND e.policy_version=offer.pricing_policy_version AND e.proposed_price=offer.price
+          AND e.location_policy_id=? AND e.status='APPROVED'))
+      """).toString();
+  }
+
+  @GetMapping("/providers/summaries") public List<Map<String, Object>> providerSummaries(@RequestParam List<Long> ids) {
+    if (ids.size() > 12 || ids.stream().anyMatch(id -> id == null || id <= 0))
+      throw new IllegalArgumentException("Invalid provider selection");
+    var unique = ids.stream().distinct().toList();
+    if (unique.isEmpty()) return List.of();
+    String markers = String.join(",", java.util.Collections.nCopies(unique.size(), "?"));
+    var rows = db.queryForList("SELECT * FROM v_provider_search WHERE id IN (" + markers + ")", unique.toArray());
+    profiles.addPartnerArtwork(rows, "id", "photo_url");
+    rows.forEach(row -> row.remove("user_id"));
     return rows;
   }
 
@@ -124,13 +205,15 @@ public class CatalogController {
     Map<String, Object> out = new java.util.LinkedHashMap<>(rows.get(0));
     profiles.addPartnerArtwork(List.of(out),"id","photo_url");
     out.remove("user_id");
-    out.put("services", db.queryForList("SELECT s.id,s.name,ps.price,s.duration_minutes FROM provider_services ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=? AND s.is_active=TRUE ORDER BY ps.price", id));
+    out.put("services", db.queryForList("SELECT s.id,s.name,s.name_hi,ps.price,s.duration_minutes,s.pricing_type,s.unit_label FROM v_bookable_service_offers ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=? ORDER BY ps.price", id));
     var reviews = db.queryForList("""
         SELECT id,rating,comment,provider_response,created_at FROM reviews
         WHERE provider_id=? AND status='PUBLISHED' ORDER BY created_at DESC,id DESC LIMIT 10
         """, id);
+    var assets = media.listByParent(FeatureMedia.Purpose.REVIEW, reviews.stream()
+        .map(review -> ((Number) review.get("id")).longValue()).toList());
     for (var review : reviews) {
-      review.put("media", media.list(FeatureMedia.Purpose.REVIEW, ((Number) review.get("id")).longValue()));
+      review.put("media", assets.getOrDefault(((Number) review.get("id")).longValue(), List.of()));
     }
     out.put("reviews", reviews);
     out.put("rating_distribution", db.queryForList("""

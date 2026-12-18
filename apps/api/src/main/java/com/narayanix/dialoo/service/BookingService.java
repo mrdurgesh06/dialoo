@@ -30,24 +30,31 @@ public class BookingService {
   public record CreateRequest(long providerId, Long serviceId, String serviceAddress, String description, String scheduledAt,
                               String urgency, String couponCode, String contactName, String contactPhone, Double latitude, Double longitude,
                               String label, String landmark, String locality, String city, String district, String state, String pincode,
-                              String partnerInstructions, boolean forSomeoneElse, Long sourceAddressId) {
+                              String partnerInstructions, boolean forSomeoneElse, Long sourceAddressId, String quoteToken) {
     /** Original 11-argument form, kept so existing callers and tests compile unchanged. */
     public CreateRequest(long providerId, Long serviceId, String serviceAddress, String description, String scheduledAt,
                          String urgency, String couponCode, String contactName, String contactPhone, Double latitude, Double longitude) {
       this(providerId, serviceId, serviceAddress, description, scheduledAt, urgency, couponCode, contactName, contactPhone, latitude, longitude,
-           null, null, null, null, null, null, null, null, false, null);
+           null, null, null, null, null, null, null, null, false, null, null);
     }
   }
 
   private final JdbcTemplate db; private final Sql sql; private final NotificationService notify; private final PricingService pricing; private final SettingsService settings; private final TrackingService routes; private final com.narayanix.dialoo.tracking.TrackingSessionService journeys; private final ServiceAreaService areas;
+  private final JwtService jwt;
   private final SecureRandom random = new SecureRandom();
 
-  public BookingService(JdbcTemplate db, Sql sql, NotificationService notify, PricingService pricing, SettingsService settings, TrackingService routes, com.narayanix.dialoo.tracking.TrackingSessionService journeys, ServiceAreaService areas) {
+  public BookingService(JdbcTemplate db, Sql sql, NotificationService notify, PricingService pricing, SettingsService settings, TrackingService routes, com.narayanix.dialoo.tracking.TrackingSessionService journeys, ServiceAreaService areas, JwtService jwt) {
+    this.jwt = jwt;
     this.areas = areas; this.routes = routes; this.journeys = journeys; this.db = db; this.sql = sql; this.notify = notify; this.pricing = pricing; this.settings = settings;
   }
 
   @Transactional
   public Map<String, Object> create(long customerId, CreateRequest r) {
+    return create(customerId,r,null,null);
+  }
+
+  @Transactional
+  public Map<String, Object> create(long customerId, CreateRequest r, Integer requestedMinutes, BigDecimal requestedQuantity) {
     List<Map<String, Object>> pr = db.queryForList(
       "SELECT p.id, p.user_id, p.category_id, p.city_id, p.business_name, p.available_now, p.latitude AS plat, p.longitude AS plng, p.service_radius_km, c.eta_minutes FROM providers p JOIN categories c ON c.id=p.category_id JOIN users pu ON pu.id=p.user_id AND pu.enabled=TRUE WHERE p.id=? AND p.status='APPROVED' AND p.deleted_at IS NULL", r.providerId());
     if (pr.isEmpty()) throw new IllegalArgumentException("Provider not found or not approved");
@@ -69,7 +76,12 @@ public class BookingService {
     }
     if (r.pincode() != null && !r.pincode().isBlank() && !AddressRules.validPincode(r.pincode())) throw new IllegalArgumentException("Enter a valid 6-digit PIN code.");
 
-    PricingService.Quote q = pricing.quote(r.providerId(), r.serviceId(), customerId, r.couponCode());
+    PricingService.Quote q = pricing.quote(r.providerId(), r.serviceId(), customerId, r.couponCode(), requestedMinutes, requestedQuantity,r.latitude(),r.longitude(),true);
+    var basis = q.basis();
+    var inspection = q.inspection();
+    if (r.quoteToken() != null || q.location()!=null || (basis != null && !"FIXED_PRICE".equals(basis.type()))) {
+      validateQuote(r, customerId, q);
+    }
     Map<String, Object> cu = db.queryForMap("SELECT full_name, phone FROM users WHERE id=?", customerId);
     String urgency = "URGENT".equalsIgnoreCase(r.urgency()) ? "URGENT" : "NORMAL";
     int expiry = settings.getInt("REQUEST_EXPIRY_MINUTES", 30);
@@ -100,6 +112,17 @@ public class BookingService {
       "INSERT INTO bookings(booking_code,customer_id,provider_id,category_id,service_id,city_id,service_address,description,scheduled_at,urgency,latitude,longitude,contact_name,contact_phone,start_code,eta_minutes,visit_fee,service_amount,tax_amount,discount_amount,total_amount,quoted_amount,coupon_code,expires_at," +
       "service_label,service_landmark,service_locality,service_city,service_district,service_state,service_pincode,partner_instructions,booked_for_other,source_address_id) " +
       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE),?,?,?,?,?,?,?,?,?,?)", args.toArray());
+    db.update("""
+      INSERT INTO booking_price_snapshots
+        (booking_id, provider_id, service_id, service_name, labour_amount, travel_amount, tax_amount, discount_amount, original_total, offer_version, policy_version, pricing_type, unit_rate, billable_minutes, unit_label, billable_units, inspection_fee_policy, inspection_scope_en, inspection_scope_hi, inspection_excluded_en, inspection_excluded_hi, billing_increment_minutes, location_policy_id, policy_city_id, tax_mode, tax_percent, tax_eligibility_id)
+      SELECT b.id, b.provider_id, b.service_id, s.name, b.service_amount, b.visit_fee, b.tax_amount, b.discount_amount, b.total_amount, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      FROM bookings b LEFT JOIN services s ON s.id=b.service_id WHERE b.id=?
+      """, q.offerVersion(), q.policyVersion(), basis == null ? null : basis.type(),
+      basis == null ? null : basis.rate(), basis == null ? null : basis.minutes(),
+      basis == null ? null : basis.unit(), basis == null ? null : basis.quantity(),
+      inspection == null ? null : inspection.feePolicy(),inspection == null ? null : inspection.includedEn(),
+      inspection == null ? null : inspection.includedHi(),inspection == null ? null : inspection.excludedEn(),
+      inspection == null ? null : inspection.excludedHi(), basis == null ? null : basis.incrementMinutes(),q.location()==null?null:q.location().id(),q.location()==null?null:q.location().cityId(),q.appliedTax()==null?null:q.appliedTax().mode(),q.appliedTax()==null?null:q.appliedTax().percent(),q.appliedTax()==null?null:q.appliedTax().eligibilityId(),id);
     String code = "DLB" + String.format("%07d", id);
     db.update("UPDATE bookings SET booking_code=? WHERE id=?", code, id);
     db.update("INSERT INTO booking_status_history(booking_id,from_status,to_status,changed_by,actor_role,reason) VALUES(?,NULL,'REQUESTED',?,'CUSTOMER','Booking placed')", id, customerId);
@@ -119,10 +142,34 @@ public class BookingService {
     return detailFor(id);
   }
 
+  void validateQuote(CreateRequest request, long customerId, PricingService.Quote quote) {
+    try {
+      if (request.quoteToken() == null) throw new IllegalArgumentException("Missing quote");
+      var claims = jwt.parse(request.quoteToken());
+      String subject = PricingService.quoteSubject(customerId, request.providerId(), request.serviceId(), quote);
+      if (PricingService.QUOTE_TYPE.equals(claims.get("typ")) && subject.equals(claims.getSubject())) return;
+    } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ignored) {
+      // Expired and invalid proofs use the same recoverable checkout error.
+    }
+    throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+      "The quote expired or changed. Review the refreshed price before booking.");
+  }
+
+  static void validateFinalAmount(BigDecimal supplied, BigDecimal authorized) {
+    if (supplied != null && supplied.compareTo(authorized) != 0) {
+      throw new IllegalArgumentException("The final amount must match the agreed booking total.");
+    }
+  }
+
   @Transactional
   public Map<String, Object> transition(long bookingId, long actorUserId, String actorRole, String to, String reason, String startCode, BigDecimal finalAmount) {
-    List<Map<String, Object>> rows = db.queryForList(
-      "SELECT b.*, p.user_id AS provider_user_id, p.business_name FROM bookings b JOIN providers p ON p.id=b.provider_id WHERE b.id=?", bookingId);
+    List<Map<String, Object>> rows = db.queryForList("""
+      SELECT b.*, p.user_id AS provider_user_id, p.business_name, s.pricing_type AS snapshot_pricing_type,
+        (SELECT q.status FROM inspection_quotations q WHERE q.booking_id=b.id AND q.submitted_at IS NOT NULL ORDER BY (q.status='APPROVED') DESC, revision DESC LIMIT 1)
+          AS inspection_quote_status
+      FROM bookings b JOIN providers p ON p.id=b.provider_id
+      LEFT JOIN booking_price_snapshots s ON s.booking_id=b.id WHERE b.id=? FOR UPDATE
+      """,bookingId);
     if (rows.isEmpty()) throw new IllegalArgumentException("Booking not found or access denied");
     Map<String, Object> b = rows.get(0);
     String from = (String) b.get("status");
@@ -132,21 +179,23 @@ public class BookingService {
     boolean isCustomer = actorUserId == customerId, isProvider = actorUserId == providerUserId;
     if (!isCustomer && !isProvider && !isStaff) throw new IllegalArgumentException("Booking not found or access denied");
     to = to.toUpperCase(Locale.ROOT);
-    if (!NEXT.getOrDefault(from, Set.of()).contains(to)) throw new IllegalArgumentException("Cannot change booking from " + from + " to " + to);
+    boolean inspection = "INSPECTION_QUOTE".equals(b.get("snapshot_pricing_type"));
+    boolean completeInspection = inspection && "ON_THE_WAY".equals(from) && "COMPLETED".equals(to)
+        && "REJECTED".equals(b.get("inspection_quote_status"));
+    if (!completeInspection && !NEXT.getOrDefault(from, Set.of()).contains(to)) throw new IllegalArgumentException("Cannot change booking from " + from + " to " + to);
     if (to.equals("EXPIRED")) throw new IllegalArgumentException("Expiry is automatic.");
     if (to.equals("CANCELLED")) { if (!isCustomer && !isStaff && !isProvider) throw new IllegalArgumentException("You are not allowed to make this change"); }
     else if (!isProvider) throw new IllegalArgumentException("Only the provider can make this change");
     if (to.equals("CANCELLED") && isProvider && from.equals("REQUESTED")) throw new IllegalArgumentException("Use Reject for a new request.");
-    if (to.equals("COMPLETED") && finalAmount != null &&
-        (finalAmount.signum() < 0 || finalAmount.stripTrailingZeros().scale() > 2 ||
-          finalAmount.compareTo(new BigDecimal("99999999.99")) > 0)) {
-      throw new IllegalArgumentException("Invalid final amount.");
+    if (to.equals("COMPLETED")) validateFinalAmount(finalAmount, (BigDecimal) b.get("total_amount"));
+    if (to.equals("IN_PROGRESS") && inspection && !"APPROVED".equals(b.get("inspection_quote_status"))) {
+      throw new IllegalArgumentException("The customer must approve the repair quotation before work starts.");
     }
-    if (to.equals("IN_PROGRESS")) {
+    if (to.equals("IN_PROGRESS") || completeInspection) {
       if (startCode == null || !startCode.equals(b.get("start_code"))) throw new IllegalArgumentException("Wrong start code. Ask the customer for the 4-digit code shown in their app.");
     }
     if (to.equals("IN_PROGRESS")) requireEvidence(bookingId, "BEFORE");
-    if (to.equals("COMPLETED")) requireEvidence(bookingId, "AFTER");
+    if (to.equals("COMPLETED") && !completeInspection) requireEvidence(bookingId, "AFTER");
     if ((to.equals("CANCELLED") || to.equals("REJECTED")) && blank(reason) && isStaff) throw new IllegalArgumentException("Please give a reason.");
 
     String stamp = switch (to) {
@@ -158,7 +207,6 @@ public class BookingService {
     };
     List<Object> args = new ArrayList<>(); args.add(to);
     if (to.equals("CANCELLED") || to.equals("REJECTED")) args.add(blank(reason) ? null : reason.trim());
-    if (to.equals("COMPLETED") && finalAmount != null) { stamp += ", final_amount=?"; args.add(finalAmount); }
     args.add(bookingId); args.add(from); args.add(b.get("version"));
     int n = db.update("UPDATE bookings SET status=?" + stamp + ", version=version+1 WHERE id=? AND status=? AND version=?", args.toArray());
     if (n == 0) throw new IllegalArgumentException("This booking was just updated by someone else. Please refresh and try again.");
@@ -169,7 +217,11 @@ public class BookingService {
     if (to.equals("ON_THE_WAY")) journeys.start(bookingId);
     else journeys.end(bookingId, switch (to) { case "IN_PROGRESS" -> "SERVICE_STARTED"; case "COMPLETED" -> "COMPLETED"; case "CANCELLED", "REJECTED" -> "CANCELLED"; default -> "BOOKING_" + to; });
     String code = (String) b.get("booking_code"); String biz = (String) b.get("business_name");
-    if (to.equals("COMPLETED")) completeSideEffects(bookingId, ((Number) b.get("provider_id")).longValue(), finalAmount);
+    if (completeInspection) {
+      db.update("UPDATE inspection_quotations SET status='WITHDRAWN',decided_at=UTC_TIMESTAMP(),decided_by=? WHERE booking_id=? AND status='DRAFT'",
+          actorUserId,bookingId);
+    }
+    if (to.equals("COMPLETED")) completeSideEffects(bookingId, ((Number) b.get("provider_id")).longValue());
 
     String[] m = messages(to, code, biz, reason);
     notify.bookingEvent(bookingId, "BOOKING_" + to, m[0], m[1], m[2], m[3]);
@@ -212,16 +264,41 @@ public class BookingService {
     };
   }
 
-  private void completeSideEffects(long bookingId, long providerId, BigDecimal finalAmount) {
+  private void completeSideEffects(long bookingId, long providerId) {
+    db.update("""
+      UPDATE booking_additional_work SET status='EXPIRED',decided_at=UTC_TIMESTAMP()
+      WHERE booking_id=? AND status='PENDING'
+      """, bookingId);
     db.update("UPDATE providers SET completed_jobs_count=completed_jobs_count+1 WHERE id=?", providerId);
-    db.update("UPDATE bookings SET final_amount=COALESCE(final_amount,total_amount) WHERE id=?", bookingId);
-    db.update("INSERT IGNORE INTO invoices(booking_id,invoice_number,labour_amount,travel_amount,tax_amount,discount_amount,total_amount) " +
-      "SELECT id, CONCAT('INV-', booking_code), service_amount, visit_fee, tax_amount, discount_amount, COALESCE(final_amount,total_amount) FROM bookings WHERE id=?", bookingId);
+    db.update("UPDATE bookings SET final_amount=total_amount WHERE id=?", bookingId);
+    db.update("INSERT IGNORE INTO invoices(booking_id,invoice_number,labour_amount,material_amount,travel_amount,tax_amount,discount_amount,total_amount) " +
+      """
+      SELECT b.id, CONCAT('INV-', b.booking_code),
+        b.service_amount + COALESCE(w.labour, 0), COALESCE(w.material, 0) + COALESCE((SELECT SUM(q.materials) FROM inspection_quotations q
+          WHERE q.booking_id=b.id AND q.status='APPROVED'),0),
+        b.visit_fee + COALESCE(w.travel,0), b.tax_amount, b.discount_amount + COALESCE(w.reduction,0), COALESCE(b.final_amount,b.total_amount)
+      FROM bookings b LEFT JOIN (
+        SELECT r.booking_id, SUM(CASE WHEN i.kind='LABOUR' THEN COALESCE(i.net_amount,i.amount) ELSE 0 END) labour,
+          SUM(CASE WHEN i.kind='MATERIAL' THEN COALESCE(i.net_amount,i.amount) ELSE 0 END) material,
+          SUM(CASE WHEN i.kind='TRAVEL' THEN COALESCE(i.net_amount,i.amount) ELSE 0 END) travel,
+          SUM(CASE WHEN i.kind='DISCOUNT' THEN -i.amount ELSE 0 END) reduction
+        FROM booking_additional_work r JOIN booking_additional_work_items i ON i.work_id=r.id
+        WHERE r.booking_id=? AND r.status='APPROVED' GROUP BY r.booking_id
+      ) w ON w.booking_id=b.id WHERE b.id=?
+      """, bookingId, bookingId);
   }
 
   @Transactional
   public Map<String, Object> markPaid(long bookingId, long providerUserId) {
-    int n = db.update("UPDATE bookings b JOIN providers p ON p.id=b.provider_id SET b.payment_status='PAID' WHERE b.id=? AND p.user_id=? AND b.status='COMPLETED' AND b.payment_status<>'PAID'", bookingId, providerUserId);
+    return markPaid(bookingId,providerUserId,null);
+  }
+
+  @Transactional
+  public Map<String, Object> markPaid(long bookingId, long providerUserId, String method) {
+    if (method != null && !Set.of("CASH","UPI","BANK_TRANSFER","OTHER").contains(method)) {
+      throw new IllegalArgumentException("Unsupported recorded payment method.");
+    }
+    int n = db.update("UPDATE bookings b JOIN providers p ON p.id=b.provider_id SET b.payment_status='PAID', b.payment_verification='PARTNER_RECORDED',b.recorded_payment_method=? WHERE b.id=? AND p.user_id=? AND b.status='COMPLETED' AND b.payment_status<>'PAID'", method, bookingId, providerUserId);
     if (n == 0) throw new IllegalArgumentException("Only completed, unpaid bookings can be marked paid.");
     db.update("UPDATE invoices SET payment_status='PAID' WHERE booking_id=?", bookingId);
     String code = db.queryForObject("SELECT booking_code FROM bookings WHERE id=?", String.class, bookingId);
@@ -249,10 +326,13 @@ public class BookingService {
 
   public Map<String, Object> detailFor(long bookingId) {
     Map<String, Object> b = db.queryForMap(
-      "SELECT b.*, p.business_name, p.public_id AS provider_public_id, p.avatar_emoji, p.avatar_index, p.average_rating, pu.phone AS provider_phone, pu.full_name AS provider_name, c.name AS category, c.icon AS category_icon, s.name AS service_name, " +
+      "SELECT b.*, p.business_name, p.public_id AS provider_public_id, p.avatar_emoji, p.avatar_index, p.average_rating, pu.phone AS provider_phone, pu.full_name AS provider_name, c.name AS category, c.name_hi AS category_hi, c.icon AS category_icon, COALESCE(bps.service_name,s.name) AS service_name, CASE WHEN bps.service_name IS NULL OR bps.service_name=s.name THEN s.name_hi END AS service_name_hi, bps.pricing_type AS snapshot_pricing_type, CASE WHEN b.status='COMPLETED' AND b.started_at IS NULL AND bps.pricing_type='INSPECTION_QUOTE' THEN 1 ELSE 0 END AS inspection_only_completed, (SELECT COUNT(*) FROM inspection_quotations iq WHERE iq.booking_id=b.id AND iq.status='APPROVED') AS inspection_repair_approved, CASE WHEN bps.booking_id IS NULL THEN 'LEGACY' ELSE 'SNAPSHOT' END AS pricing_source, " +
       "(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
-      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users pu ON pu.id=p.user_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.id=?", bookingId);
-    return new java.util.LinkedHashMap<>(b);
+      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users pu ON pu.id=p.user_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id LEFT JOIN booking_price_snapshots bps ON bps.booking_id=b.id WHERE b.id=?", bookingId);
+    var detail = new java.util.LinkedHashMap<>(b);
+    detail.remove("submission_key");
+    detail.remove("submission_payload");
+    return detail;
   }
 
   public List<Map<String, Object>> timeline(long bookingId) {

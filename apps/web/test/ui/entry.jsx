@@ -7,7 +7,10 @@ import { LocationNotices, LocationSelector } from '../../src/shared/location/Loc
 import MyAddresses from '../../src/shared/location/MyAddresses.jsx';
 import Checkout from '../../src/features/customer/Checkout.jsx';
 import { profileApi } from '../../src/shared/api.js';
-import { ProviderAvatar } from '../../src/shared/parts.jsx';
+import LoginPage from '../../src/features/auth/LoginPage.jsx';
+import { AssetGallery } from '../../src/shared/FeatureMedia.jsx';
+import { ProviderAvatar, ProviderCard, useFavourites } from '../../src/shared/parts.jsx';
+import { CatalogPage } from '../../src/features/admin/ManagementPages.jsx';
 
 const t = (en, hi) => en;
 const wait = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -73,10 +76,16 @@ export async function run(H) {
   ok('Service address section shows label, address, contact and map confirmation', text().includes('Service address') && text().includes('Home') && text().includes('Ravi') && text().includes('Map location confirmed'), text().slice(0, 400));
   ok('coupon section renders (icons/imports all defined)', text().includes('SAVE50') || !!q('.coupon, .coupons, [class*=coupon]'), text().slice(0, 200));
   ok('"Book for someone else" is offered', text().includes('Book for someone else'));
+  const serviceOption = [...document.querySelectorAll('label.radio')].find((label) => label.textContent.includes('Tap replacement'));
+  await click(serviceOption?.querySelector('input'));
+  ok('Service selection disables confirmation while the next quote is loading', !!btn('Place booking')?.disabled);
+  await wait(350);
+  ok('Checkout shows the selected service total', btn('Place booking')?.textContent.includes('129'));
   H.setGps({ lat: 29.9, lng: 80.1 });                      // the phone moves far away before booking
   await click(btn('Place booking'));
   const bk = calls.find((c) => c.m === 'POST' && c.u.endsWith('/bookings'));
   ok('booking created', !!bk, JSON.stringify(calls.slice(-4)));
+  ok('Booking submits the selected service with its matching quote proof', bk?.b.serviceId === 13 && bk.b.quoteToken === 'proof-3-13');
   ok('destination is the confirmed saved-address pin, not the (moved) GPS', !!bk && Math.abs(bk.b.latitude - 28.0722) < 1e-9 && Math.abs(bk.b.longitude - 78.7506) < 1e-9, JSON.stringify(bk?.b));
   ok('snapshot parts + source id sent', !!bk && bk.b.sourceAddressId === 1 && bk.b.pincode === '243638' && bk.b.city === 'Sahaswan' && bk.b.label === 'Home' && bk.b.forSomeoneElse === false, JSON.stringify(bk?.b));
   ok('serviceability re-checked right before booking', calls.findIndex((c) => c.u.includes('/serviceability') && c.i > 0) !== -1 && calls.filter((c) => c.u.includes('/serviceability')).length >= 2);
@@ -102,6 +111,7 @@ export async function run(H) {
     if (mode !== 'second-fails') {
       ok('completed uploads are attached to the booking request', booking?.b.photoDraftIds?.join(',') === 'photo-1,photo-2');
     } else {
+      ok('upload error explains that no booking was placed', text().includes('An attachment could not be uploaded. Your booking was not placed.'));
       ok('failed upload leaves the booking unsubmitted and discards completed drafts',
         !booking && calls.some((c) => c.m === 'DELETE' && c.u.endsWith('/photo-1')));
     }
@@ -195,6 +205,121 @@ export async function run(H) {
       window.localStorage.getItem('dialoo-cache:a:/old-artwork') === null);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+  const hindi = (en, hi) => hi || en;
+  const hindiTree = (child) => <LangContext.Provider value={{ lang: 'hi', t: hindi }}>{child}</LangContext.Provider>;
+  m = await mount(hindiTree(<LoginPage lang="hi" setLang={() => {}} onSuccess={() => {}} onGuest={() => {}} />));
+  ok('Customer login language control has a Hindi accessible name', !!q('[aria-label="भाषा बदलें"]'));
+  await click(btn('पासवर्ड से लॉग इन करें', m.host));
+  const forgot = btn('पासवर्ड भूल', m.host);
+  if (forgot) await click(forgot);
+  ok('Hindi password-reset label is associated with its registered mobile input',
+    !!q('#lg-reset-mobile') && q('label[for="lg-reset-mobile"]')?.textContent.includes('पंजीकृत'));
+  await unmount(m);
+
+  function RenewableGallery() {
+    const [fresh, setFresh] = React.useState(false);
+    return <AssetGallery assets={[{ id: 1, contentType: 'video/mp4',
+      url: fresh ? 'https://media.example.test/renewed.mp4' : 'https://media.example.test/expired.mp4' }]}
+      onRefresh={async () => setFresh(true)} />;
+  }
+  m = await mount(hindiTree(<RenewableGallery />));
+  await click(btn('वीडियो 1'));
+  await act(async () => q('video')?.dispatchEvent(new window.Event('error')));
+  ok('expired video presents a localized media failure', text().includes('मीडिया नहीं खुल सका'));
+  await click(btn('मीडिया रीफ़्रेश करें'));
+  ok('media retry reopens video with the parent-provided renewed URL',
+    q('video')?.getAttribute('src') === 'https://media.example.test/renewed.mp4');
+  await unmount(m);
+  function FavouriteProbe() {
+    const [ids] = useFavourites(true);
+    return <output>{ids.join(',')}</output>;
+  }
+  const fetchBeforeFavourites = globalThis.fetch;
+  let resolvePrevious;
+  try {
+    globalThis.fetch = () => new Promise((resolve) => { resolvePrevious = resolve; });
+    m = await mount(hindiTree(<ToastHost><FavouriteProbe key="previous" /></ToastHost>));
+    const oldRequest = resolvePrevious;
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [42] });
+    await act(async () => m.root.render(hindiTree(<ToastHost><FavouriteProbe key="next" /></ToastHost>)));
+    await flush();
+    await act(async () => oldRequest({ ok: true, status: 200, json: async () => [99] }));
+    ok('account remount ignores the previous account’s late favourite response', q('output')?.textContent === '42');
+    await unmount(m);
+  } finally {
+    globalThis.fetch = fetchBeforeFavourites;
+  }
+  // V54 catalogue names: Hindi when an Admin entered one, English otherwise, never an empty label.
+  {
+    const card = { id: 41, business_name: 'Sharma Plumbing', category: 'Plumber', category_hi: 'प्लंबर', years_experience: 4 };
+    m = await mount(hindiTree(<ProviderCard p={card} />));
+    const hiCategory = q('.pcard-sub span')?.textContent;
+    await unmount(m);
+    m = await mount(hindiTree(<ProviderCard p={{ ...card, category_hi: null }} />));
+    const fallback = q('.pcard-sub span')?.textContent;
+    await unmount(m);
+    m = await mount(wrap(<ProviderCard p={card} />));
+    const english = q('.pcard-sub span')?.textContent;
+    await unmount(m);
+    ok('Hindi catalogue names show in Hindi, fall back to English when missing, and English stays English',
+      hiCategory === 'प्लंबर' && fallback === 'Plumber' && english === 'Plumber', JSON.stringify({ hiCategory, fallback, english }));
+  }
+  const fetchBeforeLanguage = globalThis.fetch;
+  const previousLang = document.documentElement.lang;
+  try {
+    const sent = [];
+    globalThis.fetch = async (url, init) => {
+      sent.push(init.headers['Accept-Language']);
+      const hi = init.headers['Accept-Language'].startsWith('hi');
+      return { ok: false, status: 400, headers: new Headers(), json: async () => ({ error: 'Choose a smaller photo.', ...(hi ? { localizedError: 'छोटी फ़ोटो चुनें।' } : {}) }) };
+    };
+    const failure = () => profileApi.publishPhoto(true).then(() => null, (e) => e);
+    document.documentElement.lang = 'en';
+    const en = await failure();
+    document.documentElement.lang = 'hi';
+    const hi = await failure();
+    ok('API errors show the server’s reviewed Hindi text while keeping the stable English code',
+      en.message === 'Choose a smaller photo.' && hi.message === 'छोटी फ़ोटो चुनें।' && hi.code === 'Choose a smaller photo.' &&
+      sent.join('|') === 'en-IN,en;q=0.9|hi-IN,hi;q=0.9,en;q=0.5', JSON.stringify({ en: en?.message, hi: hi?.message, sent }));
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    const offline = await failure();
+    ok('client-created errors (offline) follow the Hindi language choice',
+      offline?.network === true && offline.message === 'आप ऑफ़लाइन हैं। कृपया इंटरनेट से कनेक्ट करके फिर कोशिश करें।', offline?.message);
+  } finally {
+    globalThis.fetch = fetchBeforeLanguage;
+    document.documentElement.lang = previousLang;
+  }
+  // ---------- Admin catalogue editor: a renamed service never keeps the Hindi of its old name ----------
+  const fetchBeforeCatalog = globalThis.fetch;
+  try {
+    const saves = [];
+    const svc = { id: 11, category_id: 1, category: 'Electrician', name: 'Fan repair', name_hi: 'पंखा मरम्मत', base_price: 149, duration_minutes: 60, is_active: 1, before_photo_policy: 'INHERIT', after_photo_policy: 'INHERIT' };
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if ((init.method || 'GET') === 'PUT') saves.push({ u, body: JSON.parse(init.body) });
+      const body = u.includes('/admin/categories') ? [{ id: 1, slug: 'electrician', name: 'Electrician', name_hi: 'इलेक्ट्रीशियन', display_order: 1, active: 1 }]
+        : u.includes('/admin/services') && (init.method || 'GET') === 'GET' ? [svc] : u.includes('price-exceptions') ? [] : { id: 11 };
+      return { ok: true, status: 200, headers: new Headers(), json: async () => body };
+    };
+    const m = await mount(<LangContext.Provider value={{ lang: 'en', t }}><ToastHost><CatalogPage /></ToastHost></LangContext.Provider>);
+    const editButtons = [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Edit');
+    await click(editButtons[editButtons.length - 1]);
+    const nameInput = [...document.querySelectorAll('.adm-form label')].find((l) => l.textContent.startsWith('Name'))?.querySelector('input');
+    ok('no stale-Hindi notice before the English name changes', !q('.adm-note'));
+    await setVal(nameInput, 'Ceiling fan installation');
+    ok('renaming shows the stale-Hindi notice with the old Hindi', !!q('.adm-note') && q('.adm-note').textContent.includes('पंखा मरम्मत'), q('.adm-note')?.textContent);
+    await click(btn('Save'));
+    ok('saving a rename clears the untouched Hindi name', saves.at(-1)?.body?.nameHi === '' && saves.at(-1)?.body?.name === 'Ceiling fan installation', JSON.stringify(saves.at(-1)));
+    await click([...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Edit').at(-1));
+    const name2 = [...document.querySelectorAll('.adm-form label')].find((l) => l.textContent.startsWith('Name'))?.querySelector('input');
+    await setVal(name2, 'Ceiling fan installation');
+    await click(q('.adm-note input[type=checkbox]'));
+    await click(btn('Save'));
+    ok('“still matches” keeps the Hindi on a rename', saves.at(-1)?.body?.nameHi === 'पंखा मरम्मत', JSON.stringify(saves.at(-1)));
+    await unmount(m);
+  } finally {
+    globalThis.fetch = fetchBeforeCatalog;
   }
   return results;
 }

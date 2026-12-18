@@ -58,6 +58,45 @@ public class BannerMedia {
     return data;
   }
 
+  public Map<String,Object> publicDisplay(Map<String,Object> row) {
+    var result=display(row);
+    if (result.get("presentation") instanceof BannerPresentation config && Boolean.TRUE.equals(config.publicArtwork())) {
+      for (String variant:VARIANTS) {
+        if (row.get(variant+"_blob_path") instanceof String blob) {
+          result.put(variant+"_artwork_version",blob.substring(blob.lastIndexOf('/')+1));
+        }
+      }
+    }
+    return result;
+  }
+
+  public Map<String,Object> publicArtwork(long id,String variant,String platform) {
+    String column=columnFor(variant);
+    if (!List.of("APP","WEB").contains(platform)) throw new IllegalArgumentException("Invalid banner platform.");
+    if (!storage.configured()) return Map.of();
+    var rows=db.queryForList("""
+      SELECT %s AS blob, presentation FROM banners
+      WHERE id=? AND is_active=TRUE AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP())
+        AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP())
+      """.formatted(column),id);
+    if (rows.isEmpty()) return Map.of();
+    var row=rows.getFirst();
+    if (!(row.get("presentation") instanceof String raw) || !(row.get("blob") instanceof String blob)) return Map.of();
+    try {
+      var config=json.readValue(raw,BannerPresentation.class);
+      if (!Boolean.TRUE.equals(config.publicArtwork()) ||
+          !("BOTH".equals(config.platform()) || platform.equals(config.platform()))) return Map.of();
+      if (!blob.matches("banners/"+variant+"/[a-f0-9-]{36}\\.(jpg|jpeg|png|webp)")) return Map.of();
+      var bytes=storage.readPublicBanner(blob,256*1024);
+      if (bytes==null || bytes.length>256*1024) return Map.of();
+      String type=blob.endsWith(".png")?"png":blob.endsWith(".webp")?"webp":"jpeg";
+      return Map.of("version",blob.substring(blob.lastIndexOf('/')+1),
+          "data","data:image/"+type+";base64,"+java.util.Base64.getEncoder().encodeToString(bytes));
+    } catch (JsonProcessingException | RuntimeException invalid) {
+      return Map.of();
+    }
+  }
+
   public void replaceImage(long id, String variant, MultipartFile file) {
     if (!storage.configured()) throw new IllegalStateException("Banner image storage is not configured.");
     String column = columnFor(variant);

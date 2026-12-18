@@ -16,7 +16,12 @@ public record BannerPresentation(
     @Pattern(regexp = "#[0-9a-fA-F]{6}") String textColor,
     @Pattern(regexp = "#[0-9a-fA-F]{6}") String buttonColor,
     @NotBlank @Pattern(regexp = "LEGACY|NONE|SERVICE|CATEGORY|OFFER|COUPON|EXTERNAL") String action,
-    @Size(max = 500) String target) {
+    @Size(max = 500) String target, Boolean publicArtwork) {
+  public BannerPresentation(String titleHi,String subtitleHi,String ctaHi,String platform,String mode,
+      String background,String textColor,String buttonColor,String action,String target) {
+    this(titleHi,subtitleHi,ctaHi,platform,mode,background,textColor,buttonColor,action,target,false);
+  }
+
 
   @com.fasterxml.jackson.annotation.JsonIgnore
   @AssertTrue(message = "Enter a valid target for the selected banner action")

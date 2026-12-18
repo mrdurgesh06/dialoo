@@ -63,7 +63,7 @@ export default function BookingComplaints({ bookingId }) {
         <p>{ticket.ticket_number} · {t(...(STATES[ticket.status] || [ticket.status]))}</p>
         <p>{ticket.description}</p>
         <ComplaintTimeline timeline={ticket.timeline || []} />
-        <AssetGallery assets={ticket.evidence} />
+        <AssetGallery assets={ticket.evidence} onRefresh={() => run(() => view(ticket.id))} />
         {!['CLOSED', 'RESOLVED'].includes(ticket.status) && <>
           {media.picker}
           <button className="btn outline sm" disabled={busy || !media.count} onClick={() => run(() => media.save(async (drafts) => {

@@ -88,11 +88,18 @@ public class OtpService {
     if (attempts >= maxAttempts) { db.update("UPDATE otp_verifications SET expires_at=UTC_TIMESTAMP() WHERE id=?", id); throw new IllegalArgumentException("Too many wrong attempts. Please request a new OTP."); }
     String expected = (String) rows.get(0).get("otp_hash");
     if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), hash(mobile, otp, purpose).getBytes(StandardCharsets.UTF_8))) {
-      db.update("UPDATE otp_verifications SET attempt_count=attempt_count+1 WHERE id=?", id);
+      db.update("""
+          UPDATE otp_verifications SET attempt_count=attempt_count+1
+          WHERE id=? AND verified_at IS NULL AND expires_at>UTC_TIMESTAMP() AND attempt_count<?
+          """, id, maxAttempts);
       int left = maxAttempts - attempts - 1;
       throw new IllegalArgumentException(left > 0 ? "Incorrect OTP. " + left + " attempt(s) left." : "Too many wrong attempts. Please request a new OTP.");
     }
-    db.update("UPDATE otp_verifications SET verified_at=UTC_TIMESTAMP() WHERE id=? AND verified_at IS NULL", id);
+    int verified = db.update("""
+        UPDATE otp_verifications SET verified_at=UTC_TIMESTAMP()
+        WHERE id=? AND verified_at IS NULL AND expires_at>UTC_TIMESTAMP() AND attempt_count<?
+        """, id, maxAttempts);
+    if (verified != 1) throw new IllegalArgumentException("OTP expired or already used. Please request a new OTP.");
     return mobile;
   }
 

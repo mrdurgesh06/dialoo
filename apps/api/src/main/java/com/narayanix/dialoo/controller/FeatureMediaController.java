@@ -29,11 +29,11 @@ public class FeatureMediaController {
   }
 
   @PostMapping(consumes = "multipart/form-data")
-  public FeatureMedia.Draft upload(@PathVariable Purpose purpose, @RequestParam("file") MultipartFile file, Authentication auth) {
+  public FeatureMedia.Draft upload(@PathVariable Purpose purpose, @RequestParam("file") MultipartFile file, @RequestParam(required=false) Long bookingId, Authentication auth) {
     checkRole(purpose, auth);
     long user = me.id(auth);
     uploads.check(Long.toString(user), "Media upload limit reached.");
-    return media.upload(user, purpose, file);
+    return media.upload(user, purpose, file, bookingId);
   }
 
   @DeleteMapping("/{id}")
@@ -45,7 +45,7 @@ public class FeatureMediaController {
 
   private void checkRole(Purpose purpose, Authentication auth) {
     String actor = me.actor(auth);
-    if ((purpose == Purpose.PORTFOLIO && !"PROVIDER".equals(actor))
+    if (((purpose == Purpose.PORTFOLIO || purpose == Purpose.QUOTATION || purpose == Purpose.ADDITIONAL_WORK) && !"PROVIDER".equals(actor))
         || (purpose == Purpose.REVIEW && !"CUSTOMER".equals(actor))) {
       throw new ForbiddenException("Media type is unavailable for this account role.");
     }

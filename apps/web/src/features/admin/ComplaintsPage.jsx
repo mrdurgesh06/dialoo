@@ -55,7 +55,7 @@ export default function ComplaintsPage({ can }) {
         <p>Booking #{ticket.booking_id} · {ticket.category}</p>
         <p>{ticket.description}</p>
         <ComplaintTimeline timeline={ticket.timeline || []} />
-        <AssetGallery assets={ticket.evidence} />
+        <AssetGallery assets={ticket.evidence} onRefresh={() => run(async () => setTicket(await adminApi.complaint(ticket.id)))} />
         {can('BOOKING_MANAGE') && <>
           <form className="adm-form" onSubmit={(event) => {
             event.preventDefault();

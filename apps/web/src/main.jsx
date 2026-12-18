@@ -2,8 +2,6 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/global.css';
 import './styles/tokens.css';
-import CustomerApp from './features/customer/CustomerApp.jsx';
-import AdminApp from './features/admin/AdminApp.jsx';
 import { App as CapApp } from '@capacitor/app';
 import { isNative } from './shared/native.js';
 
@@ -21,4 +19,8 @@ if (isNative()) {
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isAdmin && !isNative()) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
-createRoot(document.getElementById('root')).render(isAdmin ? <AdminApp /> : <CustomerApp />);
+const root = createRoot(document.getElementById('root'));
+const App = React.lazy(() => isAdmin
+  ? import('./features/admin/AdminApp.jsx')
+  : import('./features/customer/CustomerApp.jsx'));
+root.render(<React.Suspense fallback={<div className="splash" role="status"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>}><App /></React.Suspense>);

@@ -39,3 +39,9 @@
 .jr-status .ind{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
 .ind.ok{background:#e8f8ef;color:#0b6b3a}.ind.warn{background:#fff3e0;color:#9a4a07}.ind.bad{background:#fdecea;color:#a3271b}
 .journey .trk-map{border-radius:0}
+
+@media (max-width: 480px) {
+  .trk-pname { min-width: 0; overflow-wrap: anywhere; }
+  .trk-actions { min-width: 0; flex-wrap: wrap; }
+  .trk-actions .btn { min-height: 44px; min-width: 0; white-space: normal; text-align: center; }
+}

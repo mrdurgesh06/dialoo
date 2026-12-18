@@ -73,7 +73,7 @@ class AttachmentProcessorTest {
         .start();
 
     try {
-      assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+      assertTrue(probe.waitFor(30, TimeUnit.SECONDS), "FFprobe fixture inspection timed out after 30 seconds");
       assertEquals(0, probe.exitValue());
     } finally {
       if (probe.isAlive()) probe.destroyForcibly();
@@ -92,7 +92,7 @@ class AttachmentProcessorTest {
         "-i", source, "-t", seconds, "-threads", "1", output.toString())
         .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
     try {
-      assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+      assertTrue(process.waitFor(60, TimeUnit.SECONDS), "FFmpeg fixture generation timed out after 60 seconds");
       assertEquals(0, process.exitValue());
     } finally {
       if (process.isAlive()) process.destroyForcibly();

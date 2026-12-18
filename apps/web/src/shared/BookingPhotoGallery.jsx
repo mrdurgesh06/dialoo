@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { adminApi, customerApi, providerApi } from './api.js';
-import { dateTime, useT } from './ui.jsx';
+import { useT } from './ui.jsx';
+import { AssetGallery } from './FeatureMedia.jsx';
 
 let pendingPhotoConfig;
 function loadPhotoConfig() {
@@ -15,11 +16,20 @@ export default function BookingPhotoGallery({ bookingId, admin = false, workStag
   const [uploadEnabled, setUploadEnabled] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [cancelled, setCancelled] = useState(false);
+  const activeUpload = useRef(null);
 
   useEffect(() => {
     setResult(null);
     setLoading(false);
-  }, [bookingId]);
+    setUploading(false);
+    setUploadError('');
+    setCancelled(false);
+    return () => {
+      activeUpload.current?.abort();
+      activeUpload.current = null;
+    };
+  }, [bookingId, workStage]);
 
   useEffect(() => {
     if (!workStage) return undefined;
@@ -46,20 +56,26 @@ export default function BookingPhotoGallery({ bookingId, admin = false, workStag
   const upload = async (event) => {
     const file = event.target.files[0];
     event.target.value = '';
-    if (!file || uploading || !workStage) return;
+    if (!file || activeUpload.current || !workStage) return;
     if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
       setUploadError(t('Choose JPG or PNG up to 5 MB.', 'अधिकतम 5 MB की JPG या PNG फ़ोटो चुनें।'));
       return;
     }
+    const request = new AbortController();
+    activeUpload.current = request;
     setUploading(true);
     setUploadError('');
+    setCancelled(false);
     try {
-      await providerApi.uploadWorkPhoto(bookingId, workStage, file);
-      await load();
+      await providerApi.uploadWorkPhoto(bookingId, workStage, file, request.signal);
+      if (!request.signal.aborted) await load();
     } catch (error) {
-      setUploadError(error.message);
+      if (!request.signal.aborted) setUploadError(t('The photo could not be uploaded. Try again.', 'फ़ोटो अपलोड नहीं हो सकी। फिर कोशिश करें।'));
     } finally {
-      setUploading(false);
+      if (activeUpload.current === request) {
+        activeUpload.current = null;
+        setUploading(false);
+      }
     }
   };
 
@@ -77,6 +93,16 @@ export default function BookingPhotoGallery({ bookingId, admin = false, workStag
         <input type="file" accept="image/jpeg,image/png" disabled={uploading} onChange={upload} />
         {uploading && <small role="status">{t('Uploading…', 'अपलोड हो रही है…')}</small>}
       </label>}
+      {uploading && <button type="button" className="btn ghost sm" onClick={() => {
+        setCancelled(true);
+        activeUpload.current?.abort();
+      }}>
+        {t('Cancel upload', 'अपलोड रद्द करें')}
+      </button>}
+      {cancelled && <p role="status">{t(
+        'Upload stopped on this device. Refresh photos before retrying in case the server already received it.',
+        'इस डिवाइस पर अपलोड रोक दिया गया। फिर कोशिश करने से पहले फ़ोटो रीफ़्रेश करें, क्योंकि सर्वर को फ़ोटो मिल चुकी हो सकती है।'
+      )}</p>}
       {uploadError && <p role="alert">{uploadError}</p>}
       <button type="button" className="btn outline sm" onClick={load} disabled={loading || uploading}>
         {loading ? t('Loading photos…', 'फ़ोटो लोड हो रही हैं…') : current?.photos?.length
@@ -91,20 +117,7 @@ export default function BookingPhotoGallery({ bookingId, admin = false, workStag
             const photos = current.photos.filter((photo) => (photo.purpose || 'ATTACHMENT') === purpose);
             return photos.length > 0 && <section key={purpose}>
               <h4>{title}</h4>
-              <div className="row wrap gap">
-                {photos.map((photo, index) => photo.contentType === 'video/mp4'
-                  ? <div key={photo.id}>
-                      <video src={photo.url} controls playsInline preload="metadata" width="220" aria-label={`${title} ${index + 1}`} />
-                      {photo.uploadedAt && <small>{dateTime(photo.uploadedAt)}</small>}
-                    </div>
-                  : <a href={photo.url} key={photo.id} target="_blank" rel="noreferrer" referrerPolicy="no-referrer">
-                    <img src={photo.url} width="96" height="96" loading="lazy" referrerPolicy="no-referrer"
-                      style={{ display: 'block', objectFit: 'cover', borderRadius: 8 }}
-                      alt={`${title} ${index + 1}`} />
-                    {photo.uploadedAt && <small>{dateTime(photo.uploadedAt)}</small>}
-                  </a>
-                )}
-              </div>
+              <AssetGallery assets={photos} onRefresh={load} />
             </section>;
           })}
         </div>

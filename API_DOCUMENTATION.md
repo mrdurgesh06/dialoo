@@ -64,3 +64,49 @@ Book Again starts a new regular checkout with the current partner and service. C
 - PUT `/api/v1/admin/media-library/portfolio/{id}/file` accepts multipart `file`. Catalogue access is required. The response contains the new asset ID. Banner and avatar replacement reuse their existing file endpoints.
 - PUT `/api/v1/admin/media-library/catalog-retention` accepts `{"ids":["<asset-id>"],"hold":true}` for attached portfolio and review assets. Complaint retention uses its existing route. Both return `updated` and reject out-of-scope batches before modification.
 - DELETE `/api/v1/admin/media-library/orphans/{kind}/{id}` queues eligible BOOKING_ORPHAN and COMPLAINT_ORPHAN drafts under booking read and management permissions. Expired profile images and retired banners use their existing background queues.
+
+## V2.3 checkout checkpoint
+
+- `POST /checkout/preview` returns `quoteToken`, `quoteValidSeconds` and `revenueMode` alongside the existing amounts. The proof is scoped to the signed-in customer and selection.
+- `POST /bookings` accepts `quoteToken`. An expired or mismatched token returns HTTP 409 and writes no booking. Existing clients may omit it during transition.
+- Booking detail includes `pricing_source` with `SNAPSHOT` or `LEGACY`, and nullable `payment_verification`. A newly recorded direct payment is `PARTNER_RECORDED`.
+- Completion validates an optional legacy `finalAmount` against the agreed total and invoices that total.
+- The existing authorized Admin Settings response exposes the read-only `revenue` object. The Partner subscription endpoint returns `DISABLED` for paid plans.
+
+## V34–V35 service pricing
+
+- `GET /provider/service-pricing` lists services in the signed-in Partner's category, rates, bounds and whether each offer is bookable.
+- `PUT /provider/service-pricing/{id}` accepts `price` and `enabled`. The server derives the Partner from the session.
+- `POST /provider/service-pricing/{id}/exceptions` accepts `price` and `reason` and returns the request ID and state.
+- `PUT /admin/services/{id}/pricing` sets nullable `minimum`, `recommended` and `maximum`. The Admin Catalog permission is required.
+- `GET /admin/service-price-exceptions` lists current pending requests. `PUT /admin/service-price-exceptions/{id}` records a decision with `approved`.
+- `GET /providers?serviceId=23&sort=price&minExperience=5` filters for an exact bookable offer and returns `selected_service_price`. Existing distance, availability and verification parameters still apply.
+
+## V36 additional work
+
+- `GET /bookings/{id}/additional-work` returns booking-party-only original, authorized and final totals when present, payment status/verification, revisions and line items.
+- `POST /bookings/{id}/additional-work` accepts a UUID `requestKey`, description, reason, and up to 20 positive-quantity, positive-price labour/material lines. Rate arithmetic uses decimal values rounded per line. The Partner can retry with the same request key.
+- `PUT /bookings/{id}/additional-work/{workId}/decision` accepts `approved` from the Customer. Matching retries return the recorded decision. Completion closes unresolved requests without changing the total.
+
+## V37 metered pricing and receipts
+
+Checkout preview and booking creation accept optional `requestedMinutes` or `requestedQuantity` for the matching pricing type. Preview returns `pricingBasis` with type, rate, and billable minutes or unit/quantity. Non-fixed confirmation requires the matching signed proof. `GET /bookings/{id}/additional-work` now also returns booking-party-only `receipt` fields including the stored snapshot basis and recorded invoice labour/material figures. Missing historic snapshot values are returned as null.
+
+## V38–V39 inspection, receipt and adjustments
+
+- `GET /bookings/{id}/inspection-quotations` exposes quotation history to the booking parties. Customer views only include quotations that were submitted.
+- `POST /bookings/{id}/inspection-quotations` saves a Partner draft after arrival. A draft contains description, validityHours, optional durationMinutes/discount and items shaped as `{unit,item:{kind, description, quantity, unitPrice}}`.
+- `PUT /bookings/{id}/inspection-quotations/{quotationId}/action` takes `SUBMIT`, `APPROVE`, `REJECT` or `WITHDRAW`. Approve/reject require the Customer. A rejected inspection is completed through the existing status endpoint using the start code.
+- `POST /bookings/{id}/additional-work` accepts optional extraMinutes or extraQuantity. The server computes the metered labour line from the booked basis. Free-form material lines remain supported.
+- `POST /bookings/{id}/payment-received` optionally accepts method CASH, UPI, BANK_TRANSFER or OTHER. Requests without a body continue to record payment with an unspecified method.
+
+## V54 Hindi catalogue names
+
+Additive, optional fields (null when no Hindi text has been entered). Clients show them only when the user has chosen Hindi and fall back to the English field when null.
+
+* `GET /categories`: `name_hi`, `description_hi`. `GET /categories/{slug}/services`: `name_hi`, `description_hi`.
+* `GET /providers`, `GET /providers/{id}`, nearby and portfolio rows: `category_hi`; provider services: `name_hi`.
+* `GET /search/suggest`: `name_hi` on categories and services; search matches English or Hindi text. `GET /providers?q=` also matches Hindi category and service names.
+* Customer and Partner booking lists/details: `category_hi`, `service_name_hi` (null when the booked snapshot name differs from the current English name).
+* `GET /subscription-plans`: `name_hi`, `features_hi`. `GET /provider/subscription`: `plan_hi`, `features_hi`. `GET /provider/service-pricing`: `name_hi`.
+* Admin: `POST/PUT /admin/categories` accept `nameHi` (≤100), `descriptionHi` (≤255); `POST/PUT /admin/services` accept `nameHi` (≤140); `PUT /admin/plans/{id}` accepts `nameHi` (≤60), `featuresHi` (≤1000). On update an omitted field keeps the stored value and an empty string clears it.

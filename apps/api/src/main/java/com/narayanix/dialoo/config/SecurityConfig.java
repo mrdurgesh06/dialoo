@@ -42,7 +42,7 @@ public class SecurityConfig {
     CorsConfiguration c = new CorsConfiguration();
     c.setAllowedOrigins(List.of(allowedOrigin.split(",")));
     c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-    c.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+    c.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "Accept-Language"));
     c.setAllowCredentials(true);
     UrlBasedCorsConfigurationSource s = new UrlBasedCorsConfigurationSource();
     s.registerCorsConfiguration("/**", c);
@@ -72,7 +72,7 @@ public class SecurityConfig {
           "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/health", "/actuator/health/**").permitAll()
         .requestMatchers("/api/v1/admin/auth/login", "/api/v1/admin/auth/verify", "/api/v1/admin/auth/verify-widget", "/api/v1/admin/auth/forgot", "/api/v1/admin/auth/reset", "/api/v1/admin/auth/change-initial").permitAll()
         .requestMatchers(HttpMethod.GET, "/api/v1/categories", "/api/v1/categories/**", "/api/v1/providers", "/api/v1/providers/**",
-          "/api/v1/rentals", "/api/v1/projects", "/api/v1/subscription-plans", "/api/v1/feature-flags", "/api/v1/banners",
+          "/api/v1/rentals", "/api/v1/projects", "/api/v1/subscription-plans", "/api/v1/feature-flags", "/api/v1/banners", "/api/v1/banners/*/public-artwork/*",
           "/api/v1/cities", "/api/v1/search/**", "/api/v1/geo/**", "/api/v1/serviceability", "/api/v1/coupons/available").permitAll()
         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "SUPPORT")
         // ---- One login = one side. A Consumer session can never call Partner APIs and a Partner session can never call Consumer APIs. ----

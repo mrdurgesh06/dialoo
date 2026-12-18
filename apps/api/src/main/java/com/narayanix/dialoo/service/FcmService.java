@@ -56,7 +56,7 @@ public class FcmService {
       enabled = true;
       log.info("FCM enabled.");
     } catch (Exception e) {
-      log.error("FCM could not be initialised - push is OFF, in-app notifications still work: {}", e.getMessage());
+      log.error("FCM could not be initialised - push is OFF, in-app notifications still work: {}", e.getClass().getSimpleName());
     }
   }
 
@@ -79,14 +79,19 @@ public class FcmService {
     if (!enabled) { log.warn("FCM disabled; notification {} not dispatched", notificationId); return; }
     pool.execute(() -> {
       try { deliver(userId, notificationId, type, audience, title, body, entityType, entityId, priority); }
-      catch (Exception e) { log.warn("Push dispatch failed for notification {}: {}", notificationId, e.getMessage()); }
+      catch (Exception e) { log.warn("Push dispatch failed for notification {}: {}", notificationId, e.getClass().getSimpleName()); }
     });
   }
 
   private void deliver(long userId, long notificationId, String type, String audience, String title, String body, String entityType, Long entityId, String priority) {
     String actor = "PROVIDER".equals(audience) ? "PROVIDER" : "CUSTOMER";
     List<Map<String, Object>> tokens = db.queryForList(
-      "SELECT id, token, language FROM device_tokens WHERE user_id=? AND disabled_at IS NULL AND (actor IS NULL OR actor=?) AND platform IN ('ANDROID','IOS')", userId, actor);
+      """
+      SELECT d.id,d.token,d.language,i.operation_revision FROM device_tokens d
+      LEFT JOIN push_installations i ON i.installation_hash=d.installation_hash
+      WHERE d.user_id=? AND d.disabled_at IS NULL AND (d.actor IS NULL OR d.actor=?)
+        AND d.platform IN ('ANDROID','IOS')
+      """, userId, actor);
     log.info("FCM notification {} eligible devices: {}", notificationId, tokens.size());
     if (tokens.isEmpty()) return;
     List<String> prefs = db.queryForList("SELECT preferred_language FROM users WHERE id=?", String.class, userId);
@@ -96,14 +101,17 @@ public class FcmService {
       long tokenId = ((Number) t.get("id")).longValue();
       String lang = userLang != null ? userLang : (t.get("language") == null ? "en" : String.valueOf(t.get("language")));
       PushTemplates.Text tx = PushTemplates.find(type, audience, lang);
-      String t1 = tx != null ? tx.title() : title, b1 = tx != null ? tx.body() : body;
+      Number revision = (Number) t.get("operation_revision");
+      String t1 = revision != null ? "Dialoo" : tx != null ? tx.title() : title;
+      String b1 = revision != null ? ("hi".equals(lang) ? "आपकी नई सूचना है।" : "You have a new notification.") :
+          tx != null ? tx.body() : body;
 
       Map<String, String> data = new HashMap<>();
       data.put("notificationId", String.valueOf(notificationId));
       data.put("type", type);
       data.put("targetScreen", PushTemplates.targetScreen(type, audience));
       data.put("timestamp", String.valueOf(System.currentTimeMillis()));
-      if ("BOOKING".equals(entityType) && entityId != null) data.put("bookingId", String.valueOf(entityId));
+      if (revision == null && "BOOKING".equals(entityType) && entityId != null) data.put("bookingId", String.valueOf(entityId));
 
       Message msg = Message.builder().setToken(String.valueOf(t.get("token")))
         .setNotification(Notification.builder().setTitle(t1).setBody(b1).build())
@@ -113,14 +121,19 @@ public class FcmService {
           .setNotification(AndroidNotification.builder().setChannelId(CHANNEL_ID).build()).build())
         .setApnsConfig(ApnsConfig.builder().setAps(Aps.builder().setSound("default").build()).build())
         .build();
-      send(msg, notificationId, tokenId);
+      send(msg, notificationId, tokenId, userId, actor, revision);
     }
   }
 
-  private void send(Message msg, long notificationId, long tokenId) {
+  private void send(Message msg, long notificationId, long tokenId, long userId, String actor, Number revision) {
     int attempt = 0;
     while (true) {
       attempt++;
+      if (db.queryForList("""
+          SELECT d.id FROM device_tokens d LEFT JOIN push_installations i ON i.installation_hash=d.installation_hash
+          WHERE d.id=? AND d.user_id=? AND d.disabled_at IS NULL AND (d.actor IS NULL OR d.actor=?)
+            AND i.operation_revision <=> ?
+          """, tokenId, userId, actor, revision).isEmpty()) return;
       try {
         FirebaseMessaging.getInstance().send(msg);
         record(notificationId, tokenId, "SENT", attempt, null);
@@ -130,7 +143,11 @@ public class FcmService {
         MessagingErrorCode c = e.getMessagingErrorCode();
         log.warn("FCM notification {} device {} error {}", notificationId, tokenId, c);
         if (c == MessagingErrorCode.UNREGISTERED || c == MessagingErrorCode.SENDER_ID_MISMATCH) {
-          db.update("UPDATE device_tokens SET disabled_at=UTC_TIMESTAMP() WHERE id=?", tokenId);
+          db.update("""
+              UPDATE device_tokens d LEFT JOIN push_installations i ON i.installation_hash=d.installation_hash
+              SET d.disabled_at=UTC_TIMESTAMP()
+              WHERE d.id=? AND d.user_id=? AND (d.actor IS NULL OR d.actor=?) AND i.operation_revision <=> ?
+              """, tokenId, userId, actor, revision);
           record(notificationId, tokenId, "INVALID_TOKEN", attempt, String.valueOf(c));
           return;
         }
@@ -142,7 +159,7 @@ public class FcmService {
         record(notificationId, tokenId, "FAILED", attempt, String.valueOf(c));
         return;
       } catch (RuntimeException e) {
-        record(notificationId, tokenId, "FAILED", attempt, clip(e.getMessage()));
+        record(notificationId, tokenId, "FAILED", attempt, clip(e.getClass().getSimpleName()));
         return;
       }
     }
@@ -150,7 +167,7 @@ public class FcmService {
 
   private void record(long notificationId, long tokenId, String status, int attempts, String error) {
     try { db.update("INSERT INTO notification_deliveries(notification_id,device_token_id,status,attempts,error) VALUES(?,?,?,?,?)", notificationId, tokenId, status, attempts, clip(error)); }
-    catch (RuntimeException e) { log.debug("delivery log skipped: {}", e.getMessage()); }
+    catch (RuntimeException e) { log.debug("delivery log skipped: {}", e.getClass().getSimpleName()); }
   }
 
   private static String clip(String s) { return s == null ? null : s.substring(0, Math.min(255, s.length())); }

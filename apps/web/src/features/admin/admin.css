@@ -45,3 +45,5 @@
 .trk-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .trk-tile{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px}.trk-tile b{display:block;font-size:24px}.trk-tile span{font-size:12px;color:#667085}.trk-tile.warn{border-color:#f5b4ab;background:#fff5f3}
 .trk-adminmap{height:340px;border-radius:12px;border:1px solid #e5e7eb;overflow:hidden}
+/* Stale Hindi translation notice (catalogue editors). */
+.adm-note{background:#fef0c7;color:#7a4a00;border-radius:10px;padding:8px 12px;font-size:13px;overflow-wrap:anywhere}.adm-note p{margin:0 0 6px}.adm-note .chk{margin:0}

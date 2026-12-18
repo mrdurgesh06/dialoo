@@ -200,3 +200,9 @@
 }
 @media(min-width:1500px){.lg-ph-main{left:12%}.lg-ph-side{left:54%}}
 @media(prefers-reduced-motion:reduce){.lg-shake,.lg-spin,.lg-wave{animation:none}}
+
+@media (max-width: 380px) {
+  .lg-otp { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .lg-otp input, .lg-reset-input { min-width: 0; }
+  .lg-primary { min-height: 44px; white-space: normal; }
+}

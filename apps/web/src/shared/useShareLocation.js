@@ -52,7 +52,7 @@ export function useShareLocation(bookingIds, epoch = 0) {
         const f = r.buf[0];
         try { await sendOne(id, f); r.buf.shift(); r.backoff = 0; }
         catch (e) {
-          if (/session has ended|journey not active|not found/i.test(e.message || '')) { r.ended = true; r.buf = []; setBooking(id, { ended: true }); return; }
+          if (/session has ended|journey not active|not found/i.test(e.code || e.message || '')) { r.ended = true; r.buf = []; setBooking(id, { ended: true }); return; }
           if (e.status === 400) { r.buf.shift(); continue; }   // invalid fix (poor accuracy / jump): drop it, never retry
           r.backoff = Math.min(60000, r.backoff ? r.backoff * 2 : 2000); r.nextTry = Date.now() + r.backoff;   // exponential backoff
           setState((s) => ({ ...s, status: 'error', message: e.message }));
@@ -101,7 +101,7 @@ export function useShareLocation(bookingIds, epoch = 0) {
           setBooking(id, { distance: s.distanceToDestinationMeters, within: !!s.withinArrivalRadius });
         } catch (e) {
           if (dead) return;
-          if (/already arrived/i.test(e.message || '')) { rt[id].ended = true; setBooking(id, { ended: true, arrived: true }); }
+          if (/already arrived/i.test(e.code || e.message || '')) { rt[id].ended = true; setBooking(id, { ended: true, arrived: true }); }
           else setState((st) => ({ ...st, status: 'error', message: e.message }));
         }
       }

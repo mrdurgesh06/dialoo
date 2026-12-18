@@ -27,7 +27,8 @@ public class BookingController {
       @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude,
       @Size(max = 40) String label, @Size(max = 120) String landmark, @Size(max = 120) String locality, @Size(max = 100) String city,
       @Size(max = 80) String district, @Size(max = 80) String state, @Size(max = 10) String pincode, @Size(max = 300) String partnerInstructions, Boolean forSomeoneElse, Long sourceAddressId,
-      @Size(max = BookingPhotoService.MAX_ATTACHMENTS) List<@NotBlank @Pattern(regexp = "[0-9a-f-]{36}") String> photoDraftIds) {}
+      @Size(max = BookingPhotoService.MAX_ATTACHMENTS) List<@NotBlank @Pattern(regexp = "[0-9a-f-]{36}") String> photoDraftIds, @Size(max = 2048) String quoteToken, Integer requestedMinutes, BigDecimal requestedQuantity) {}
+  public record PaymentRecord(@Pattern(regexp="CASH|UPI|BANK_TRANSFER|OTHER") String method) {}
   public record StatusUpdate(@NotBlank String status, @Size(max = 255) String reason, @Pattern(regexp = "([0-9]{4})?") String startCode, @DecimalMin("0.0") BigDecimal finalAmount) {}
   public record ReviewCreate(@NotNull Long bookingId, @Min(1) @Max(5) int rating, @Size(max = 1000) String comment, @Size(max=5) List<String> drafts) {}
   public record ReplyReq(@NotBlank @Size(max = 1000) String response) {}
@@ -46,22 +47,72 @@ public class BookingController {
   }
 
   @Transactional
-  @PostMapping("/bookings") public Map<String, Object> create(@Valid @RequestBody BookingCreate r, Authentication a) {
+  public Map<String, Object> create(BookingCreate request, Authentication actor) {
+    return create(request, null, actor);
+  }
+
+  @Transactional
+  @PostMapping("/bookings") public Map<String, Object> create(@Valid @RequestBody BookingCreate r,
+      @RequestHeader(value="Idempotency-Key", required=false) String key, Authentication a) {
     long ownerId = me.id(a);
+    if (key != null && !key.matches("[A-Za-z0-9_-]{16,128}")) {
+      throw new IllegalArgumentException("Invalid booking submission key.");
+    }
+    // A signed proof takes precedence over caller-controlled keys, so it cannot be replayed under a different key.
+    byte[] submission = r.quoteToken() != null ? digest("proof:" + r.quoteToken()) :
+        key == null ? null : digest("key:" + key);
+    byte[] payload = submission == null ? null : fingerprint(r);
+    db.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE", Long.class, ownerId);
+    if (submission != null) {
+      var prior = db.queryForList("""
+          SELECT id,submission_payload,CASE WHEN created_at >= UTC_TIMESTAMP()-INTERVAL 24 HOUR THEN 1 ELSE 0 END AS retryable
+          FROM bookings WHERE customer_id=? AND submission_key=? FOR UPDATE
+          """, ownerId, submission);
+      if (!prior.isEmpty()) {
+        var original = prior.getFirst();
+        if (!java.security.MessageDigest.isEqual(payload, (byte[]) original.get("submission_payload")) ||
+            ((Number) original.get("retryable")).intValue() != 1) {
+          throw new org.springframework.web.server.ResponseStatusException(
+              org.springframework.http.HttpStatus.CONFLICT, "Booking submission key was already used.");
+        }
+        return bookings.detailFor(((Number) original.get("id")).longValue());
+      }
+    }
     List<String> draftIds = r.photoDraftIds() == null ? List.of() : r.photoDraftIds();
     photos.lockDrafts(ownerId, draftIds);
     Map<String, Object> booking = bookings.create(ownerId, new BookingService.CreateRequest(r.providerId(), r.serviceId(), r.serviceAddress(), r.description(), r.scheduledAt(),
       r.urgency(), r.couponCode(), r.contactName(), r.contactPhone(), r.latitude(), r.longitude(),
-      r.label(), r.landmark(), r.locality(), r.city(), r.district(), r.state(), r.pincode(), r.partnerInstructions(), Boolean.TRUE.equals(r.forSomeoneElse()), r.sourceAddressId()));
-    photos.attachDrafts(ownerId, ((Number) booking.get("id")).longValue(), draftIds);
+      r.label(), r.landmark(), r.locality(), r.city(), r.district(), r.state(), r.pincode(), r.partnerInstructions(), Boolean.TRUE.equals(r.forSomeoneElse()), r.sourceAddressId(), r.quoteToken()), r.requestedMinutes(), r.requestedQuantity());
+    long id = ((Number) booking.get("id")).longValue();
+    if (submission != null) {
+      db.update("UPDATE bookings SET submission_key=?,submission_payload=? WHERE id=?", submission, payload, id);
+    }
+    photos.attachDrafts(ownerId, id, draftIds);
     return booking;
+  }
+
+  private static byte[] fingerprint(BookingCreate request) {
+    try {
+      return digest(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request));
+    } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+      throw new IllegalStateException("Could not encode booking submission.", ex);
+    }
+  }
+
+  private static byte[] digest(String value) {
+    try {
+      return java.security.MessageDigest.getInstance("SHA-256")
+          .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    } catch (java.security.NoSuchAlgorithmException ex) {
+      throw new IllegalStateException(ex);
+    }
   }
 
   @GetMapping("/bookings") public List<Map<String, Object>> mine(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size, Authentication a) {
     int s = Math.min(Math.max(size, 1), 50), p = Math.max(page, 0);
     var rows = db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.payment_status,b.eta_minutes,b.scheduled_at,b.provider_id,b.service_id," +
-      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.icon AS category_icon,s.name AS service_name,(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
-      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.customer_id=? ORDER BY b.created_at DESC LIMIT ? OFFSET ?", me.id(a), s, p * s);
+      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.name_hi AS category_hi,c.icon AS category_icon,s.name AS service_name,s.name_hi AS service_name_hi,(SELECT COUNT(*) FROM reviews r WHERE r.booking_id=b.id) AS reviewed " +
+      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id WHERE b.customer_id=? ORDER BY b.created_at DESC LIMIT ? OFFSET ?", me.id(a), s, (long) p * s);
     profiles.addPartnerArtwork(rows,"provider_id","photo_url");
     return rows;
   }
@@ -73,9 +124,10 @@ public class BookingController {
    */
   @GetMapping("/bookings/active") public List<Map<String, Object>> active(Authentication a) {
     var rows = db.queryForList("SELECT b.id,b.booking_code,b.status,b.created_at,b.updated_at,b.scheduled_at,b.eta_minutes,b.provider_id,b.total_amount," +
-      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.icon AS category_icon,s.name AS service_name," +
+      "CASE WHEN b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS') THEN pu.phone END AS provider_phone," +
+      "p.business_name,p.avatar_emoji,p.avatar_index,c.name AS category,c.name_hi AS category_hi,c.icon AS category_icon,s.name AS service_name,s.name_hi AS service_name_hi," +
       "(SELECT ts.status FROM tracking_sessions ts WHERE ts.booking_id=b.id ORDER BY ts.id DESC LIMIT 1) AS journey_state " +
-      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
+      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users pu ON pu.id=p.user_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
       "WHERE b.customer_id=? AND b.status IN ('REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS') " +
       "ORDER BY FIELD(b.status,'ON_THE_WAY','IN_PROGRESS','ACCEPTED','REQUESTED'), b.created_at DESC LIMIT 20", me.id(a));
     profiles.addPartnerArtwork(rows, "provider_id", "photo_url");
@@ -111,8 +163,13 @@ public class BookingController {
     return detail(id, a);
   }
 
-  @PostMapping("/bookings/{id}/payment-received") public Map<String, Object> paid(@PathVariable long id, Authentication a) {
-    bookings.markPaid(id, me.id(a));
+  public Map<String,Object> paid(long id, Authentication actor) {
+    return paid(id,null,actor);
+  }
+
+  @PostMapping("/bookings/{id}/payment-received") public Map<String, Object> paid(@PathVariable long id, @Valid @RequestBody(required=false) PaymentRecord payment, Authentication a) {
+    if (payment == null) bookings.markPaid(id, me.id(a));
+    else bookings.markPaid(id, me.id(a), payment.method());
     return detail(id, a);
   }
 

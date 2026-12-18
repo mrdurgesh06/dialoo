@@ -1,10 +1,18 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
  <modelVersion>4.0.0</modelVersion><groupId>com.narayanix</groupId><artifactId>dialoo-api</artifactId><version>1.0.0</version><name>Dialoo API</name>
- <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.4.3</version><relativePath/></parent>
- <properties><java.version>21</java.version><jjwt.version>0.12.6</jjwt.version></properties>
+ <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.16</version><relativePath/></parent>
+ <properties><java.version>21</java.version><jjwt.version>0.12.6</jjwt.version>
+  <!-- Security patch levels on top of the Spring Boot 3.5.16 BOM (same minor lines; see SECURITY_AUDIT_REPORT.md). -->
+  <tomcat.version>10.1.63</tomcat.version><jackson-bom.version>2.21.7</jackson-bom.version><netty.version>4.1.137.Final</netty.version>
+  <log4j2.version>2.25.5</log4j2.version><httpclient5.version>5.6.3</httpclient5.version><httpcore5.version>5.4.3</httpcore5.version>
+  <opentelemetry.version>1.67.0</opentelemetry.version></properties>
+ <dependencyManagement><dependencies>
+  <!-- Guava arrives through firebase-admin / azure; pinned to the patched release of the same major. -->
+  <dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>33.7.2-jre</version></dependency>
+ </dependencies></dependencyManagement>
  <dependencies>
-  <dependency><groupId>com.azure</groupId><artifactId>azure-identity</artifactId><version>1.15.4</version></dependency>
-  <dependency><groupId>com.azure</groupId><artifactId>azure-storage-blob</artifactId><version>12.30.0</version></dependency>
+  <dependency><groupId>com.azure</groupId><artifactId>azure-identity</artifactId><version>1.19.1</version></dependency>
+  <dependency><groupId>com.azure</groupId><artifactId>azure-storage-blob</artifactId><version>12.37.3</version></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-websocket</artifactId></dependency>
@@ -17,7 +25,10 @@
   <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-impl</artifactId><version>${jjwt.version}</version><scope>runtime</scope></dependency>
   <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-jackson</artifactId><version>${jjwt.version}</version><scope>runtime</scope></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
-  <dependency><groupId>com.google.firebase</groupId><artifactId>firebase-admin</artifactId><version>9.4.3</version></dependency>
+  <dependency><groupId>com.google.firebase</groupId><artifactId>firebase-admin</artifactId><version>9.12.0</version>
+    <!-- Dialoo uses Firebase for FCM only. google-cloud-storage would otherwise put jackson-dataformat-xml on the classpath, which makes
+         Spring MVC accept and produce XML. The API is JSON-only, so keep the XML data format out. -->
+    <exclusions><exclusion><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-xml</artifactId></exclusion></exclusions></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
  </dependencies>
  <build><finalName>dialoo-api</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>

@@ -35,7 +35,7 @@ public class ProviderController {
     long pid = sql.insert("INSERT INTO providers(user_id,business_name,category_id,description,address,city,city_id,price_from,years_experience,status,public_id,emergency_available,verification_level,latitude,longitude) VALUES(?,?,?,?,?,?,?,?,?,'PENDING',?,?,'MOBILE_VERIFIED',?,?)",
       uid, r.businessName().trim(), r.categoryId(), r.description(), r.address().trim(), r.city().trim(), city.isEmpty() ? null : city.get(0), r.priceFrom(), r.yearsExperience(), publicId, Boolean.TRUE.equals(r.emergencyAvailable()), r.latitude(), r.longitude());
     if (r.serviceIds() != null) for (Long sid : r.serviceIds()) {
-      db.update("INSERT IGNORE INTO provider_services(provider_id,service_id,price) SELECT ?,s.id,s.base_price FROM services s WHERE s.id=? AND s.category_id=?", pid, sid, r.categoryId());
+      db.update("INSERT IGNORE INTO provider_services(provider_id,service_id,price,offer_enabled) SELECT ?,s.id,s.base_price,(s.pricing_type='FIXED_PRICE') FROM services s WHERE s.id=? AND s.category_id=?", pid, sid, r.categoryId());
     }
     db.update("UPDATE users SET role=IF(role='CUSTOMER','PROVIDER',role) WHERE id=?", uid);
     db.update("INSERT INTO provider_verifications(provider_id,verification_type,status) VALUES(?,'IDENTITY','PENDING')", pid);
@@ -46,7 +46,7 @@ public class ProviderController {
   }
 
   @GetMapping("/provider/me") public Map<String, Object> mine(Authentication a) {
-    var rows = db.queryForList("SELECT p.*,c.name category,c.icon category_icon FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.user_id=?", me.id(a));
+    var rows = db.queryForList("SELECT p.*,c.name category,c.name_hi category_hi,c.icon category_icon FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.user_id=?", me.id(a));
     if (rows.isEmpty()) throw new IllegalArgumentException("No provider application exists for this account");
     return rows.get(0);
   }
@@ -64,11 +64,11 @@ public class ProviderController {
 
   @GetMapping("/provider/bookings") public List<Map<String, Object>> bookings(@RequestParam(required = false) String status, Authentication a) {
     String filter = status == null || status.isBlank() ? "" : " AND b.status=?";
-    String q = "SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.service_amount,b.payment_status,b.urgency,b.scheduled_at,b.expires_at,b.contact_name," +
+    String q = "SELECT b.id,b.booking_code,b.status,b.created_at,b.service_address,b.description,b.total_amount,b.service_amount,b.payment_status,b.urgency,b.scheduled_at,b.expires_at,b.contact_name,bps.pricing_type AS snapshot_pricing_type,(SELECT COUNT(*) FROM inspection_quotations iq WHERE iq.booking_id=b.id AND iq.status='APPROVED') AS inspection_repair_approved," +
       // the consumer's number and the arrival instructions are released only once the Dialoo Partner has accepted the job
       "CASE WHEN b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS','COMPLETED') THEN b.contact_phone END AS contact_phone,CASE WHEN b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS') THEN b.partner_instructions END AS partner_instructions,b.booked_for_other," +
-      "u.full_name AS customer_name,c.name AS category,c.icon AS category_icon,s.name AS service_name " +
-      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users u ON u.id=b.customer_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id " +
+      "u.full_name AS customer_name,c.name AS category,c.name_hi AS category_hi,c.icon AS category_icon,s.name AS service_name,s.name_hi AS service_name_hi " +
+      "FROM bookings b JOIN providers p ON p.id=b.provider_id JOIN users u ON u.id=b.customer_id JOIN categories c ON c.id=b.category_id LEFT JOIN services s ON s.id=b.service_id LEFT JOIN booking_price_snapshots bps ON bps.booking_id=b.id " +
       "WHERE p.user_id=?" + filter + " ORDER BY FIELD(b.status,'REQUESTED','ACCEPTED','ON_THE_WAY','IN_PROGRESS','COMPLETED','CANCELLED','REJECTED','EXPIRED'), b.created_at DESC LIMIT 100";
     return filter.isEmpty() ? db.queryForList(q, me.id(a)) : db.queryForList(q, me.id(a), status.toUpperCase());
   }
@@ -78,9 +78,12 @@ public class ProviderController {
     return db.queryForMap("SELECT p.status AS profile_status, p.available_now, p.average_rating, p.review_count, p.completed_jobs_count, " +
       "(SELECT COUNT(*) FROM bookings b WHERE b.provider_id=p.id AND b.status='REQUESTED') AS new_requests, " +
       "(SELECT COUNT(*) FROM bookings b WHERE b.provider_id=p.id AND b.status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS')) AS active_jobs, " +
-      "(SELECT COALESCE(SUM(COALESCE(b.final_amount,b.total_amount)),0) FROM bookings b WHERE b.provider_id=p.id AND b.status='COMPLETED' AND DATE(b.completed_at)=UTC_DATE()) AS earnings_today, " +
+      "(SELECT COALESCE(SUM(COALESCE(b.final_amount,b.total_amount)),0) FROM bookings b WHERE b.provider_id=p.id AND b.status='COMPLETED' AND b.completed_at>=UTC_DATE() AND b.completed_at<UTC_DATE()+INTERVAL 1 DAY) AS earnings_today, " +
       "(SELECT COALESCE(SUM(COALESCE(b.final_amount,b.total_amount)),0) FROM bookings b WHERE b.provider_id=p.id AND b.status='COMPLETED') AS earnings_total, " +
       "(SELECT COALESCE(SUM(COALESCE(b.final_amount,b.total_amount)),0) FROM bookings b WHERE b.provider_id=p.id AND b.status='COMPLETED' AND b.payment_status<>'PAID') AS unpaid_total " +
+      ",(SELECT COUNT(*) FROM inspection_quotations iq JOIN bookings b ON b.id=iq.booking_id WHERE b.provider_id=p.id AND b.status='ON_THE_WAY' AND iq.status='SUBMITTED' AND iq.expires_at>UTC_TIMESTAMP()) AS pending_quotations " +
+      ",(SELECT COUNT(*) FROM booking_additional_work w JOIN bookings b ON b.id=w.booking_id WHERE b.provider_id=p.id AND b.status='IN_PROGRESS' AND w.status='PENDING') AS pending_adjustments " +
+      ",(SELECT COALESCE(SUM(COALESCE(b.final_amount,b.total_amount)),0) FROM bookings b WHERE b.provider_id=p.id AND b.status='COMPLETED' AND b.payment_status='PAID') AS recorded_service_payments " +
       "FROM providers p WHERE p.user_id=?", uid);
   }
 
@@ -121,11 +124,11 @@ public class ProviderController {
   }
 
   @GetMapping("/provider/subscription") public Map<String, Object> subscription(Authentication a) {
-    var rows = db.queryForList("SELECT ps.id,ps.status,ps.current_period_end,sp.name AS plan,sp.price,sp.features FROM provider_subscriptions ps JOIN subscription_plans sp ON sp.id=ps.plan_id JOIN providers p ON p.id=ps.provider_id WHERE p.user_id=? ORDER BY ps.id DESC LIMIT 1", me.id(a));
+    var rows = db.queryForList("SELECT ps.id,ps.status,ps.current_period_end,sp.name AS plan,sp.name_hi AS plan_hi,sp.price,sp.features,sp.features_hi FROM provider_subscriptions ps JOIN subscription_plans sp ON sp.id=ps.plan_id JOIN providers p ON p.id=ps.provider_id WHERE p.user_id=? ORDER BY ps.id DESC LIMIT 1", me.id(a));
     return rows.isEmpty() ? Map.of("status", "NONE") : rows.get(0);
   }
 
-  /** Free plan activates immediately. Paid plans are only activated by a verified gateway webhook (SRS 30) - not wired yet, so we say so honestly. */
+  /** Existing free plans remain selectable while paid subscription actions are disabled. */
   @PostMapping("/provider/subscription") public Map<String, Object> choosePlan(@Valid @RequestBody PlanChoice r, Authentication a) {
     long uid = me.id(a);
     var plan = db.queryForList("SELECT id,name,price FROM subscription_plans WHERE id=? AND active=TRUE", r.planId());
@@ -133,10 +136,7 @@ public class ProviderController {
     if (plan.isEmpty() || prov.isEmpty()) throw new IllegalArgumentException("Plan or provider profile not found");
     BigDecimal price = (BigDecimal) plan.get(0).get("price");
     if (price.signum() > 0) {
-      String ref = "ORD-" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
-      sql.insert("INSERT INTO payment_orders(order_reference,payer_id,context_type,context_id,amount) VALUES(?,?,'SUBSCRIPTION',?,?)", ref, uid, r.planId(), price);
-      notify.toStaff("SUBSCRIPTION_INTEREST", "Plan upgrade requested", "Provider user #" + uid + " requested plan " + plan.get(0).get("name") + " (order " + ref + ").", "PROVIDER", prov.get(0), "NORMAL");
-      return Map.of("status", "PAYMENT_PENDING", "orderReference", ref, "message", "Payment gateway is not configured yet, so the plan stays unchanged until payment is verified.");
+      return Map.of("status", "DISABLED", "revenueMode", "FREE", "message", "Paid plans are disabled.");
     }
     db.update("UPDATE provider_subscriptions SET status='CANCELLED' WHERE provider_id=? AND status IN ('TRIAL','ACTIVE','PAST_DUE')", prov.get(0));
     sql.insert("INSERT INTO provider_subscriptions(provider_id,plan_id,status,current_period_end) VALUES(?,?,'ACTIVE',DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 DAY))", prov.get(0), r.planId());

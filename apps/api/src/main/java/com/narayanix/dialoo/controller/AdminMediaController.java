@@ -38,11 +38,11 @@ public class AdminMediaController {
         FROM account_profile_appearance app JOIN profile_media m ON m.id=app.photo_id
         """),
     BOOKING("BOOKING_VIEW", """
-        SELECT 'BOOKING', id, booking_id, owner_id, created_at, content_type, size_bytes, NULL, NULL, FALSE
+        SELECT 'BOOKING', id, booking_id, owner_id, created_at, content_type, size_bytes + poster_size_bytes, NULL, NULL, FALSE
         FROM booking_photos WHERE state='READY' AND booking_id IS NOT NULL AND purpose='ATTACHMENT'
         """),
     WORK("BOOKING_VIEW", """
-        SELECT 'WORK', id, booking_id, owner_id, created_at, content_type, size_bytes, NULL, NULL, FALSE
+        SELECT 'WORK', id, booking_id, owner_id, created_at, content_type, size_bytes + poster_size_bytes, NULL, NULL, FALSE
         FROM booking_photos WHERE state='READY' AND booking_id IS NOT NULL AND purpose IN ('BEFORE','AFTER')
         """),
     PORTFOLIO("CATALOG_MANAGE", feature("PORTFOLIO", "portfolio_id")),
@@ -60,7 +60,7 @@ public class AdminMediaController {
           AND complaint_id IS NULL AND retention_hold=FALSE AND expires_at<=UTC_TIMESTAMP()
         """),
     BOOKING_ORPHAN("BOOKING_VIEW", """
-        SELECT 'BOOKING_ORPHAN', id, NULL, owner_id, created_at, content_type, size_bytes, NULL, NULL, FALSE
+        SELECT 'BOOKING_ORPHAN', id, NULL, owner_id, created_at, content_type, size_bytes + poster_size_bytes, NULL, NULL, FALSE
         FROM booking_photos WHERE booking_id IS NULL AND
           (expires_at<=UTC_TIMESTAMP() OR (state='EXPIRED' AND created_at<=UTC_TIMESTAMP()-INTERVAL 1 HOUR))
         """),

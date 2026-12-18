@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowRight, BadgeCheck, Check, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Droplets, Heart, LayoutGrid, Megaphone, SearchX, ShieldCheck, Siren, Star, TicketPercent, Zap } from 'lucide-react';
-import { catalogApi, customerApi } from '../../shared/api.js';
+import { api, catalogApi, customerApi } from '../../shared/api.js';
+import { collectPublicArtwork, readPublicBanners, writePublicBanners } from '../../shared/publicBannerCache.js';
 import { go } from '../../shared/router.js';
 import { CategoryIcon, ServiceIcon } from '../../shared/icons.jsx';
-import { Empty, Spinner, useT, useToast } from '../../shared/ui.jsx';
+import { Empty, LangContext, Spinner, loc, useT, useToast } from '../../shared/ui.jsx';
 import { ProviderCard } from '../../shared/parts.jsx';
 import { useLocation } from '../../shared/location/locationContext.js';
 import { ServiceabilityNotice } from '../../shared/location/LocationSelector.jsx';
@@ -23,7 +24,7 @@ function Rail({ children }) {
 }
 
 export default function Home({ city, user, favs, onFav, onBook, flags, userPos }) {
-  const t = useT(); const toast = useToast(); const { outside } = useLocation();
+  const t = useT(); const { lang: language } = useContext(LangContext); const toast = useToast(); const { outside } = useLocation();
   const [cats, setCats] = useState(null); const [banners, setBanners] = useState([]); const [coupons, setCoupons] = useState([]);
   const [now, setNow] = useState(null); const [top, setTop] = useState(null); const [again, setAgain] = useState(null);
   const bannerRail = useRef(null); const [allCats, setAllCats] = useState(false);
@@ -33,13 +34,27 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
   useEffect(() => { catalogApi.categories().then(setCats).catch(() => setCats([])); catalogApi.coupons().then(setCoupons).catch(() => {}); }, []);
   useEffect(() => {
     let active = true;
-    const refreshBanners = () => catalogApi.banners()
-      .then((items) => { if (active) setBanners(items); })
-      .catch(() => {});
+    setBanners(readPublicBanners(localStorage, language));
+    let revision = 0;
+    const refreshBanners = () => {
+      const request = ++revision;
+      return catalogApi.banners()
+      .then(async (items) => {
+        if (!active || request !== revision) return;
+        setBanners(items);
+        const previous = readPublicBanners(localStorage, language);
+        writePublicBanners(localStorage, language, items);
+        const prepared = await collectPublicArtwork(items, previous, (id, variant) =>
+          api(`/banners/${id}/public-artwork/${variant}?platform=WEB`, { auth: false, cache: false }));
+        if (active && request === revision) writePublicBanners(localStorage, language, prepared);
+      })
+      .catch(() => { if (active && request === revision) setBanners(readPublicBanners(localStorage, language)); });
+    };
     refreshBanners();
-    const timer = setInterval(refreshBanners, 180_000);
+    const refreshVisible = () => { if (!document.hidden) refreshBanners(); };
+    const timer = setInterval(refreshVisible, 180_000);
     return () => { active = false; clearInterval(timer); };
-  }, []);
+  }, [language]);
 
   // Nearby partners follow the SELECTED service location. `live` drops the answer of an earlier location so it can never replace the current one,
   // and nothing is requested (or faked) for a place Dialoo does not cover.
@@ -52,12 +67,16 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
     return () => { live = false; };
   }, [city?.id, userPos?.lat, userPos?.lng, outside]); // eslint-disable-line
   useEffect(() => {
-    if (!user) { setAgain(null); return; }
+    setAgain(null);
+    if (!user) return undefined;
+    let live = true;
     customerApi.bookings().then(async (bs) => {
+      if (!live) return;
       const ids = [...new Set(bs.filter((b) => b.status === 'COMPLETED').map((b) => b.provider_id))].slice(0, 6);
-      const rows = await Promise.all(ids.map((id) => catalogApi.provider(id).catch(() => null)));
-      setAgain(rows.filter(Boolean));
-    }).catch(() => setAgain([]));
+      const rows = await catalogApi.providerSummaries(ids);
+      if (live) setAgain(ids.map((id) => rows.find((row) => String(row.id) === String(id))).filter(Boolean));
+    }).catch(() => { if (live) setAgain([]); });
+    return () => { live = false; };
   }, [user]);
 
   // favourite providers are only fetched when that tab is opened, and each provider is fetched once
@@ -67,8 +86,9 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
     const missing = favIds.filter((id) => !(id in favCache));
     if (!missing.length) return undefined;
     let live = true;
-    Promise.all(missing.map((id) => catalogApi.provider(id).then((r) => [id, r]).catch(() => [id, null])))
-      .then((rs) => { if (live) setFavCache((c) => ({ ...c, ...Object.fromEntries(rs) })); });
+    catalogApi.providerSummaries(missing)
+      .then((rows) => { if (live) setFavCache((c) => ({ ...c, ...Object.fromEntries(missing.map((id) => [id, rows.find((row) => String(row.id) === String(id)) || null])) })); })
+      .catch(() => { if (live) setFavCache((c) => ({ ...c, ...Object.fromEntries(missing.map((id) => [id, null])) })); });
     return () => { live = false; };
   }, [user, tab, favIds.join(',')]); // eslint-disable-line
   const favRows = favIds.map((id) => favCache[id]).filter(Boolean);
@@ -131,7 +151,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
         <div className="quick-grid" ref={bannerRail} aria-label={t('Offers', 'ऑफ़र')}>
           {banners.map((banner) => {
             const settings = banner.presentation;
-            const image = banner.desktop_image_url || banner.mobile_image_url;
+            const image = banner.desktop_image_url || banner.mobile_image_url || banner.offline_artwork;
             const title = t(banner.title, settings?.titleHi || banner.title);
             const subtitle = t(banner.subtitle, settings?.subtitleHi || banner.subtitle);
             const label = t(banner.cta_label, settings?.ctaHi || banner.cta_label);
@@ -164,7 +184,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
           <div className="cat-grid">
             {(allCats ? cats : cats.slice(0, 11)).map((c) => (
               <button key={c.slug} className="cat" onClick={() => go(`/browse?cat=${c.slug}`)}>
-                <span className="cat-ico"><ServiceIcon slug={c.slug} name={c.name} /></span><b>{c.name}</b><em><Clock size={11} aria-hidden="true" />~{c.eta_minutes} {t('min', 'मिनट')}</em>
+                <span className="cat-ico"><ServiceIcon slug={c.slug} name={c.name} /></span><b>{loc(t, c)}</b><em><Clock size={11} aria-hidden="true" />~{c.eta_minutes} {t('min', 'मिनट')}</em>
               </button>
             ))}
             {cats.length > 11 && (
@@ -193,7 +213,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
           <Rail>
             {coupons.map((c) => (
               <button key={c.code} className={`offer ${copied === c.code ? 'copied' : ''}`} onClick={() => copy(c.code)} aria-label={`${t('Copy code', 'कोड कॉपी करें')} ${c.code}`}>
-                <span className="off-pct">{c.discount_type === 'PERCENT' ? `${Number(c.discount_value)}%` : `₹${Number(c.discount_value)}`}<small>OFF</small></span>
+                <span className="off-pct">{c.discount_type === 'PERCENT' ? `${Number(c.discount_value)}%` : `₹${Number(c.discount_value)}`}<small>{t('OFF', 'छूट')}</small></span>
                 <span className="offer-body">
                   <b className="offer-code">{c.code}</b><em className="offer-desc">{c.description}</em>
                   {couponTerms(c) && <small className="offer-cond">{couponTerms(c)}</small>}

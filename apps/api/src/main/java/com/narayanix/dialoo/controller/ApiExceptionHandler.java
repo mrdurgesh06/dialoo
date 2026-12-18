@@ -28,5 +28,9 @@ public class ApiExceptionHandler {
        .headers(e.getHeaders())
        .body(Map.of("error", "HTTP method not supported"));
  }
-@ExceptionHandler(Exception.class) ResponseEntity<?> unexpected(Exception e){org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class).error("Unhandled error",e);return ResponseEntity.status(500).body(Map.of("error","Internal server error"));}
+@ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+ ResponseEntity<?> responseStatus(org.springframework.web.server.ResponseStatusException e) {
+   return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", e.getReason() == null ? "Request failed" : e.getReason()));
+ }
+ @ExceptionHandler(Exception.class) ResponseEntity<?> unexpected(Exception e){org.slf4j.LoggerFactory.getLogger(ApiExceptionHandler.class).error("Unhandled error",e);return ResponseEntity.status(500).body(Map.of("error","Internal server error"));}
 }
