@@ -19,6 +19,7 @@ import 'booking_photo_gallery.dart';
 import 'review_editor.dart';
 import '../tracking/tracking_screen.dart';
 import '../tracking/tracking_controllers.dart';
+import '../tracking/tracking_data.dart';
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -327,22 +328,9 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                                       .textTheme
                                       .titleMedium,
                                 ),
-                                if (!arrived && tracking.etaMinutes != null)
-                                  Text(
-                                    '${context.tr('trk.eta')} ${tracking.etaMinutes} ${context.tr('trk.min')}',
-                                  ),
-                                if (!arrived &&
-                                    tracking.remainingMeters != null)
-                                  Text(
-                                    '${(tracking.remainingMeters! / 1000).toStringAsFixed(1)} km',
-                                  ),
-                                if (!arrived &&
-                                    tracking.lastUpdate != null &&
-                                    DateTime.now().difference(tracking.lastUpdate!).inSeconds > 30)
-                                  Text(
-                                    context.tr('trk.stale'),
-                                    style: const TextStyle(color: Brand.orange),
-                                  ),
+                                ..._progressLines(context, tracking,
+                                    ref.watch(trackingConfigProvider).valueOrNull ??
+                                        const TrackingConfig()),
                               ],
                             ),
                           ),
@@ -854,4 +842,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
     );
   }
+}
+
+/// ETA / distance / freshness lines for the booking card. Distance and ETA appear only for a recent fix;
+/// a delayed or lost signal is stated with the time of the last update instead of showing old numbers.
+List<Widget> _progressLines(BuildContext context, TrackingView t, TrackingConfig cfg) {
+  if (t.arrived) return const [];
+  final now = DateTime.now();
+  final freshness = t.freshness(now, cfg);
+  final lines = <Widget>[];
+  if (t.showProgress(now, cfg)) {
+    if (isArrivingNow(t.remainingMeters, cfg)) {
+      lines.add(Text(context.tr('trk.arrivingNow')));
+    } else if (t.etaMinutes != null) {
+      lines.add(Text('${context.tr('trk.eta')} ${t.etaMinutes} ${context.tr('trk.min')}'));
+    }
+    lines.add(Text(formatRemainingDistance(t.remainingMeters!)));
+  } else if (t.active && freshness == LocationFreshness.none) {
+    lines.add(Text(context.tr('trk.waiting')));
+  }
+  if (t.active && (freshness == LocationFreshness.delayed || freshness == LocationFreshness.unavailable)) {
+    lines.add(Text(
+      '${context.tr(freshness == LocationFreshness.unavailable ? 'trk.unavailable' : 'trk.stale')} · ${trackingAgeLabel(context, t.ageSeconds(now))}',
+      style: const TextStyle(color: Brand.orange),
+    ));
+  }
+  return lines;
 }

@@ -46,23 +46,63 @@ class TrackingView {
           bool? ended,
           Object? error,
           bool clearError = false,
+          bool clearProgress = false,
+          bool clearLive = false,
           DateTime? lastUpdate}) =>
       TrackingView(
         snap: snap ?? this.snap,
-        live: live ?? this.live,
-        route: route ?? this.route,
-        etaMinutes: etaMinutes ?? this.etaMinutes,
-        remainingMeters: remainingMeters ?? this.remainingMeters,
+        live: clearLive ? null : (live ?? this.live),
+        route: clearLive ? const [] : (route ?? this.route),
+        etaMinutes: clearProgress || clearLive ? etaMinutes : (etaMinutes ?? this.etaMinutes),
+        remainingMeters: clearProgress || clearLive ? remainingMeters : (remainingMeters ?? this.remainingMeters),
         link: link ?? this.link,
         reached: reached ?? this.reached,
         ended: ended ?? this.ended,
         error: clearError ? null : (error ?? this.error),
-        lastUpdate: lastUpdate ?? this.lastUpdate,
+        lastUpdate: clearLive ? lastUpdate : (lastUpdate ?? this.lastUpdate),
       );
 
   bool get arrived => snap?.arrived ?? false;
   bool get active => snap?.active ?? false;
+
+  /// Seconds since the partner's last accepted fix, or null when there has never been one.
+  int? ageSeconds(DateTime now) =>
+      lastUpdate == null ? null : math.max(0, now.difference(lastUpdate!).inSeconds);
+
+  LocationFreshness freshness(DateTime now, TrackingConfig cfg) =>
+      locationFreshness(live: live, ageSeconds: ageSeconds(now), cfg: cfg);
+
+  /// Distance and ETA are only meaningful for a recent fix on an active journey. A fix older than the
+  /// "unavailable" limit says nothing about where the partner is now, so nothing is shown instead of a guess.
+  bool showProgress(DateTime now, TrackingConfig cfg) {
+    if (!active || arrived || remainingMeters == null) return false;
+    final f = freshness(now, cfg);
+    return f == LocationFreshness.live || f == LocationFreshness.delayed;
+  }
 }
+
+/// none: no fix yet. live: fresh. delayed: older than staleWarningSeconds. unavailable: older than unavailableSeconds.
+enum LocationFreshness { none, live, delayed, unavailable }
+
+LocationFreshness locationFreshness(
+    {required LatLng? live, required int? ageSeconds, required TrackingConfig cfg}) {
+  if (live == null || ageSeconds == null) return LocationFreshness.none;
+  if (ageSeconds > cfg.unavailableSeconds) return LocationFreshness.unavailable;
+  if (ageSeconds > cfg.staleWarningSeconds) return LocationFreshness.delayed;
+  return LocationFreshness.live;
+}
+
+/// Remaining road distance for display. Under 1 km it is shown in metres (rounded to 10 m), so a partner
+/// 40 m away reads "40 m" rather than a misleading "0.0 km".
+String formatRemainingDistance(int meters) {
+  final m = math.max(10, (meters / 10).round() * 10);
+  if (m < 1000) return '$m m';
+  return '${(meters / 1000).toStringAsFixed(1)} km';
+}
+
+/// Within the arrival radius the server still reports a 1-minute minimum ETA; the UI says "arriving" instead.
+bool isArrivingNow(int? remainingMeters, TrackingConfig cfg) =>
+    remainingMeters != null && remainingMeters <= cfg.arrivalRadiusMeters;
 
 /// WebSocket is primary; REST polling (6 s) runs ONLY while the socket is down. Full state is re-fetched on every reconnect.
 class TrackingFeedController extends StateNotifier<TrackingView> {
@@ -117,22 +157,32 @@ class TrackingFeedController extends StateNotifier<TrackingView> {
       var v = state.copy(
           snap: s, clearError: true, reached: s.reached || state.reached);
       final p = s.provider;
-      if (p != null) {
+      if (p == null) {
+        // No fix on the server (journey not started, ended, or no GPS received yet): drop any old position,
+        // route, distance and ETA so nothing stale is presented as current.
+        if (!s.arrived) v = v.copy(clearLive: true);
+      } else {
         final seq = toInt(p['seq']) ?? 0;
         final la = toDouble(p['lat']), lo = toDouble(p['lng']);
-        if ((seq > _seq || v.lastUpdate == null) && la != null && lo != null) {
-          _seq = seq;
-          final age = toInt(p['ageSeconds']);
-          v = v.copy(live: LatLng(la, lo), lastUpdate: age == null
-              ? (seq > 0 && v.lastUpdate == null ? DateTime.now() : v.lastUpdate)
-              : DateTime.now().subtract(Duration(seconds: math.max(0, age))));
+        final age = toInt(p['ageSeconds']);
+        if (la != null && lo != null && (seq >= _seq || v.live == null)) {
+          _seq = math.max(_seq, seq);
+          // The server's age is authoritative: the same fix re-read later must keep its original time,
+          // otherwise a stale position would look fresh after every poll.
+          v = v.copy(
+              live: LatLng(la, lo),
+              lastUpdate: age == null
+                  ? (v.lastUpdate ?? DateTime.now())
+                  : DateTime.now().subtract(Duration(seconds: math.max(0, age))));
         }
+        final r = s.route;
+        if (r.isNotEmpty) v = v.copy(route: r);
+        // Progress comes only from the server's route maths for this fix; when it has none, show none.
+        v = v.copy(
+            clearProgress: true,
+            etaMinutes: s.etaMinutes,
+            remainingMeters: s.remainingMeters);
       }
-      final r = s.route;
-      if (r.isNotEmpty) v = v.copy(route: r);
-      v = v.copy(
-          etaMinutes: s.etaMinutes ?? v.etaMinutes,
-          remainingMeters: s.remainingMeters ?? v.remainingMeters);
       if (!s.active && s.journeyState == 'ENDED') v = v.copy(ended: true);
       state = v;
     } catch (e) {
@@ -153,15 +203,19 @@ class TrackingFeedController extends StateNotifier<TrackingView> {
         final la = toDouble(m['lat']), lo = toDouble(m['lng']);
         if (la == null || lo == null) return;
         _seq = seq;
+        // Progress keys are present only when the server has a route for this fix; absent means "unknown now".
         state = state.copy(
             live: LatLng(la, lo),
             lastUpdate: DateTime.now(),
+            clearProgress: true,
             etaMinutes: toInt(m['etaMinutes']),
             remainingMeters: toInt(m['remainingMeters']));
         break;
       case 'route':
+        final route = parseRoute(m['route']);
         state = state.copy(
-            route: parseRoute(m['route']),
+            route: route,
+            clearProgress: true,
             etaMinutes: toInt(m['etaMinutes']),
             remainingMeters: toInt(m['remainingMeters']));
         break;
@@ -203,13 +257,33 @@ class SharerState {
       this.active = false,
       this.lastFixAt,
       this.pending = 0,
+      this.deliveryFailing = false,
       this.problem});
   final int? bookingId;
   final bool active;
+
+  /// When a fix last reached the server (socket frame sent or HTTPS accepted). Null until the first one.
   final DateTime? lastFixAt;
   final int pending;
+
+  /// True while fixes are being produced but cannot be delivered (no network / server unreachable).
+  final bool deliveryFailing;
   final String?
       problem; // permission_denied | services_off | session_ended | error
+}
+
+/// What the partner's "sharing live location" indicator should say.
+enum SharingStatus { off, problem, waitingForGps, sharing, notSending }
+
+SharingStatus sharingStatus(SharerState s, DateTime now, TrackingConfig cfg) {
+  if (s.problem != null) return SharingStatus.problem;
+  if (!s.active) return SharingStatus.off;
+  final last = s.lastFixAt;
+  if (last == null) return s.deliveryFailing ? SharingStatus.notSending : SharingStatus.waitingForGps;
+  if (s.deliveryFailing || now.difference(last).inSeconds > cfg.staleWarningSeconds) {
+    return SharingStatus.notSending;
+  }
+  return SharingStatus.sharing;
 }
 
 /// Pure helper so the throttling rule is unit-testable: moving -> gps interval, stationary -> slower interval.
@@ -220,9 +294,13 @@ bool shouldSendFix(
     required TrackingConfig cfg}) {
   if (lastSent == null) return true;
   final stationary = (speed ?? 0) < 1.0;
+  // A stationary partner still sends a heartbeat fix well inside the customer's "delayed" window
+  // (staleWarningSeconds); with the defaults (30 s both) the old rule made every pause look like a lost signal.
+  final heartbeat = math.max(cfg.gpsIntervalSeconds, cfg.staleWarningSeconds ~/ 2);
   final gap = Duration(
-      seconds:
-          stationary ? cfg.stationaryIntervalSeconds : cfg.gpsIntervalSeconds);
+      seconds: stationary
+          ? math.min(cfg.stationaryIntervalSeconds, heartbeat)
+          : cfg.gpsIntervalSeconds);
   return now.difference(lastSent) >= gap - const Duration(milliseconds: 500);
 }
 
@@ -247,8 +325,10 @@ class PartnerLocationSharer extends StateNotifier<SharerState> {
   bool _isCurrent(int generation) => mounted && _generation == generation;
 
   Future<void> start(int bookingId) async {
-    if (!mounted || _startingBookingId == bookingId ||
-        (state.active && state.bookingId == bookingId)) {
+    if (!mounted || _startingBookingId == bookingId) return;
+    if (state.active && state.bookingId == bookingId) {
+      // Already sharing: a retry re-sends any buffered fixes now instead of waiting for the next GPS fix.
+      if (_buffer.isNotEmpty) unawaited(_flush(bookingId, _generation));
       return;
     }
     final stopped = stop();
@@ -373,6 +453,8 @@ class PartnerLocationSharer extends StateNotifier<SharerState> {
   Future<void> _flush(int bookingId, int generation) async {
     if (_flushingGeneration == generation) return;
     _flushingGeneration = generation;
+    var delivered = false;
+    var failing = false;
     try {
       while (_buffer.isNotEmpty && _isCurrent(generation)) {
         final f = _buffer.first;
@@ -383,12 +465,14 @@ class PartnerLocationSharer extends StateNotifier<SharerState> {
         }
         if (_socket.sendLocation(bookingId, _sessionId, f)) {
           _buffer.removeAt(0);
+          delivered = true;
           continue;
         }
         try {
           final r = await _repo.ping(bookingId, f, sessionId: _sessionId);
           if (!_isCurrent(generation)) return;
           _buffer.remove(f);
+          delivered = true;
           if (r['result'] == 'RATE_LIMITED') break;
         } on ApiException catch (e) {
           if (!_isCurrent(generation)) return;
@@ -408,14 +492,20 @@ class PartnerLocationSharer extends StateNotifier<SharerState> {
             _buffer.remove(f);
             continue;
           }
+          failing = true;
           break; // network trouble: keep the buffer and retry with the next fix
+        } catch (_) {
+          if (!_isCurrent(generation)) return;
+          failing = true;
+          break;
         }
       }
       if (_isCurrent(generation)) {
         state = SharerState(
             bookingId: bookingId,
             active: state.active,
-            lastFixAt: DateTime.now(),
+            lastFixAt: delivered ? DateTime.now() : state.lastFixAt,
+            deliveryFailing: failing,
             pending: _buffer.length);
       }
     } finally {

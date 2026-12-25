@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1217,44 +1218,82 @@ class _PartnerJobDetailScreenState
   }
 }
 
-class _ShareCard extends StatelessWidget {
+class _ShareCard extends ConsumerStatefulWidget {
   const _ShareCard({required this.state, required this.onRetry});
   final SharerState state;
   final VoidCallback onRetry;
   @override
+  ConsumerState<_ShareCard> createState() => _ShareCardState();
+}
+
+class _ShareCardState extends ConsumerState<_ShareCard> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // Re-evaluates "last sent N s ago" and the not-sending warning even when no new fix arrives.
+    _tick = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final cfg = ref.watch(trackingConfigProvider).valueOrNull ?? const TrackingConfig();
+    final now = DateTime.now();
+    final status = sharingStatus(state, now, cfg);
     final problem = state.problem;
+    final good = status == SharingStatus.sharing;
+    final waiting = status == SharingStatus.waitingForGps;
+    final last = state.lastFixAt;
+    final title = switch (status) {
+      SharingStatus.problem => problem == 'permission_denied'
+          ? context.tr('loc.denied')
+          : problem == 'services_off'
+              ? context.tr('loc.disabled')
+              : context.tr('err.generic'),
+      SharingStatus.waitingForGps => context.tr('p.share.waitingGps'),
+      SharingStatus.notSending => context.tr('p.share.notSending'),
+      _ => context.tr('p.share.title'),
+    };
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: problem == null ? const Color(0xFFE8F8EF) : Brand.orangeSoft,
+        color: good || waiting ? const Color(0xFFE8F8EF) : Brand.orangeSoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          Icon(
-            problem == null ? Icons.my_location : Icons.location_off,
-            color: problem == null ? Brand.green : Brand.orange,
-          ),
+          waiting
+              ? const SizedBox(
+                  width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+              : Icon(
+                  good ? Icons.my_location : Icons.location_off,
+                  color: good ? Brand.green : Brand.orange,
+                ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  problem == null
-                      ? context.tr('p.share.title')
-                      : (problem == 'permission_denied'
-                            ? context.tr('loc.denied')
-                            : problem == 'services_off'
-                            ? context.tr('loc.disabled')
-                            : context.tr('err.generic')),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                if (problem == null)
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                if (good)
                   Text(
                     context.tr('p.share.sub'),
                     style: const TextStyle(fontSize: 12),
+                  ),
+                if (last != null && status != SharingStatus.problem)
+                  Text(
+                    '${context.tr('p.share.lastSent')}: ${_ago(context, now.difference(last).inSeconds)}',
+                    style: const TextStyle(fontSize: 11, color: Brand.muted),
                   ),
                 if (state.pending > 0)
                   Text(
@@ -1264,13 +1303,13 @@ class _ShareCard extends StatelessWidget {
               ],
             ),
           ),
-          if (problem != null)
+          if (status == SharingStatus.problem || status == SharingStatus.notSending)
             TextButton(
               onPressed: () async {
                 if (problem == 'permission_denied') {
                   await Geolocator.openAppSettings();
                 }
-                onRetry();
+                widget.onRetry();
               },
               child: Text(context.tr('retry')),
             ),
@@ -1278,6 +1317,10 @@ class _ShareCard extends StatelessWidget {
       ),
     );
   }
+
+  static String _ago(BuildContext context, int seconds) => seconds < 120
+      ? '${math.max(0, seconds)} ${context.tr('trk.secondsAgo')}'
+      : '${seconds ~/ 60} ${context.tr('trk.minutesAgo')}';
 }
 
 class _PartnerMap extends ConsumerWidget {
@@ -1451,6 +1494,7 @@ class _PartnerNavigationScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tracking = ref.watch(trackingFeedProvider(bookingId));
+    final cfg = ref.watch(trackingConfigProvider).valueOrNull ?? const TrackingConfig();
     final booking = ref.watch(bookingDetailProvider(bookingId)).valueOrNull;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('trk.navigate'))),
@@ -1484,10 +1528,13 @@ class _PartnerNavigationScreen extends ConsumerWidget {
                             _ => 'trk.refreshingConnection',
                           })),
                           if (tracking.arrived) Text(context.tr('p.arrived')),
-                          if (tracking.etaMinutes != null)
-                            Text('${tracking.etaMinutes} ${context.tr('trk.min')}'),
-                          if (tracking.remainingMeters != null)
-                            Text('${(tracking.remainingMeters! / 1000).toStringAsFixed(1)} km'),
+                          if (tracking.showProgress(DateTime.now(), cfg)) ...[
+                            if (isArrivingNow(tracking.remainingMeters, cfg))
+                              Text(context.tr('trk.arrivingNow'))
+                            else if (tracking.etaMinutes != null)
+                              Text('${tracking.etaMinutes} ${context.tr('trk.min')}'),
+                            Text(formatRemainingDistance(tracking.remainingMeters!)),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 8),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ class LiveTrackMap extends StatefulWidget {
 
 class _LiveTrackMapState extends State<LiveTrackMap> {
   GoogleMapController? _c;
-  LatLng? _lastFit;
+  bool _fitted = false;
   BitmapDescriptor? _home, _vehicle;
   LatLng? _animated;
   Timer? _animation;
@@ -110,42 +111,67 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
         });
       }
       if (p != null && _followEnabled) _follow(p);
+    } else if (widget.destination != old.destination && _followEnabled) {
+      _follow(p, force: true);
     }
   }
 
-  Future<void> _follow(LatLng p) async {
-    final c = _c;
-    if (c == null || _cameraUpdating || !mounted) return;
-    _cameraUpdating = true;
-    try {
-    final d = widget.destination;
-    if (d != null && _lastFit == null) {
-      if ((p.latitude - d.latitude).abs() < .001 &&
-          (p.longitude - d.longitude).abs() < .001) {
-        _lastFit = p;
-        await c.animateCamera(CameraUpdate.newLatLngZoom(d, 16));
-        return;
-      }
-      _lastFit = p;
-      final sw = LatLng(p.latitude < d.latitude ? p.latitude : d.latitude,
-          p.longitude < d.longitude ? p.longitude : d.longitude);
-      final ne = LatLng(p.latitude > d.latitude ? p.latitude : d.latitude,
-          p.longitude > d.longitude ? p.longitude : d.longitude);
-      try {
-        await c.animateCamera(CameraUpdate.newLatLngBounds(
-            LatLngBounds(southwest: sw, northeast: ne), 80));
-      } catch (_) {
-        await c.animateCamera(CameraUpdate.newLatLngZoom(p, 15));
-      }
+  /// Frames the partner and the destination together (or zooms in when they are on top of each other).
+  Future<void> _fit(GoogleMapController c, LatLng p, LatLng? d) async {
+    if (d == null) {
+      await c.animateCamera(CameraUpdate.newLatLngZoom(p, 16));
       return;
     }
-    final region = await c.getVisibleRegion();
-    if (mounted && _followEnabled && !region.contains(p)) await c.animateCamera(CameraUpdate.newLatLng(p));
+    if ((p.latitude - d.latitude).abs() < .0008 &&
+        (p.longitude - d.longitude).abs() < .0008) {
+      await c.animateCamera(CameraUpdate.newLatLngZoom(d, 17));
+      return;
+    }
+    final sw = LatLng(math.min(p.latitude, d.latitude), math.min(p.longitude, d.longitude));
+    final ne = LatLng(math.max(p.latitude, d.latitude), math.max(p.longitude, d.longitude));
+    try {
+      await c.animateCamera(CameraUpdate.newLatLngBounds(
+          LatLngBounds(southwest: sw, northeast: ne), 72));
+    } catch (_) {
+      // newLatLngBounds throws before the map has a size; fall back to centring on the partner.
+      await c.animateCamera(CameraUpdate.newLatLngZoom(p, 15));
+    }
+  }
+
+  /// Camera follow: the first fix (or a recenter) frames both markers; afterwards the camera only moves
+  /// when the partner is about to leave the visible area, so small GPS steps do not make the map jump.
+  Future<void> _follow(LatLng? p, {bool force = false}) async {
+    final c = _c;
+    if (c == null || _cameraUpdating || !mounted) return;
+    final d = widget.destination;
+    _cameraUpdating = true;
+    try {
+      if (p == null) {
+        if (d != null && force) await c.animateCamera(CameraUpdate.newLatLngZoom(d, 16));
+        return;
+      }
+      if (force || !_fitted) {
+        _fitted = true;
+        await _fit(c, p, d);
+        return;
+      }
+      final region = await c.getVisibleRegion();
+      if (mounted && _followEnabled && !_comfortablyInside(region, p)) await _fit(c, p, d);
     } catch (_) {
       // Platform view can detach while an animation is queued.
     } finally {
       _cameraUpdating = false;
     }
+  }
+
+  /// True when the point is inside the visible region with a 12 % margin on every side.
+  static bool _comfortablyInside(LatLngBounds r, LatLng p) {
+    final latPad = (r.northeast.latitude - r.southwest.latitude) * .12;
+    final lngPad = (r.northeast.longitude - r.southwest.longitude) * .12;
+    return p.latitude > r.southwest.latitude + latPad &&
+        p.latitude < r.northeast.latitude - latPad &&
+        p.longitude > r.southwest.longitude + lngPad &&
+        p.longitude < r.northeast.longitude - lngPad;
   }
 
   @override
@@ -179,7 +205,7 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
         initialCameraPosition: CameraPosition(target: target, zoom: 15),
         onMapCreated: (c) {
           _c = c;
-          if (widget.partner != null) _follow(widget.partner!);
+          _follow(widget.partner, force: true);
         },
         markers: markers,
         polylines: {
@@ -211,24 +237,23 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
                 heroTag: null,
                 backgroundColor: Colors.white,
                 onPressed: () {
-                  _followEnabled = true;
-                  _lastFit = null;
-                  final p = widget.partner ?? widget.destination;
-                  if (p != null) _follow(p);
+                  setState(() => _followEnabled = true);
+                  _follow(widget.partner, force: true);
                 },
-                tooltip: context.tr('trk.destination'),
-                child: const Icon(Icons.my_location, color: Brand.blue)),
+                tooltip: context.tr('trk.recenter'),
+                child: const Icon(Icons.center_focus_strong, color: Brand.blue)),
             const SizedBox(height: 4),
             FloatingActionButton.small(
                 heroTag: null,
-                backgroundColor: Colors.white,
+                backgroundColor: _followEnabled ? Brand.blue : Colors.white,
                 onPressed: () {
-                  _followEnabled = !_followEnabled;
-                  setState(() {});
+                  setState(() => _followEnabled = !_followEnabled);
+                  if (_followEnabled) _follow(widget.partner, force: true);
                 },
+                tooltip: context.tr(_followEnabled ? 'trk.followOn' : 'trk.followOff'),
                 child: Icon(
-                    _followEnabled ? Icons.lock_open : Icons.pan_tool_outlined,
-                    color: Brand.blue)),
+                    _followEnabled ? Icons.navigation : Icons.navigation_outlined,
+                    color: _followEnabled ? Colors.white : Brand.blue)),
           ]))
     ]);
   }
@@ -284,12 +309,16 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
         ref.watch(trackingConfigProvider).valueOrNull ?? const TrackingConfig();
     final snap = v.snap;
     final avatarIndex = (snap?.partner['avatar_index'] as num?)?.toInt() ?? 0;
-    final age = v.lastUpdate == null
-        ? null
-        : DateTime.now().difference(v.lastUpdate!).inSeconds;
-    final stale = age != null && age > cfg.staleWarningSeconds;
-    final unavailable = age != null && age > cfg.unavailableSeconds;
-    final eta = v.etaMinutes ?? snap?.fallbackEta;
+    final now = DateTime.now();
+    final age = v.ageSeconds(now);
+    final freshness = v.freshness(now, cfg);
+    final stale = freshness == LocationFreshness.delayed ||
+        freshness == LocationFreshness.unavailable;
+    final unavailable = freshness == LocationFreshness.unavailable;
+    final showProgress = v.showProgress(now, cfg);
+    final arrivingNow = showProgress && isArrivingNow(v.remainingMeters, cfg);
+    // Only the server's live route ETA is shown; the booking-time estimate is not a live ETA.
+    final eta = showProgress ? v.etaMinutes : null;
 
     String headline;
     if (snap == null) {
@@ -302,9 +331,13 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
           : context.tr('trk.notStarted');
     } else if (v.live == null) {
       headline = context.tr('trk.waiting');
+    } else if (unavailable) {
+      headline = context.tr('trk.unavailable');
+    } else if (arrivingNow) {
+      headline = context.tr('trk.arrivingNow');
     } else {
       headline = eta == null
-          ? (snap.partner['name']?.toString() ?? '')
+          ? context.tr('st.ON_THE_WAY')
           : '${context.tr('trk.eta')} $eta ${context.tr('trk.min')}';
     }
 
@@ -367,10 +400,10 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                               Text(snap.partner['name']?.toString() ?? '',
                                   style: Theme.of(context).textTheme.bodySmall)
                           ])),
-                      if (v.remainingMeters != null && snap?.active == true)
+                      if (showProgress)
                         Flexible(
                             child: Text(
-                                '${(v.remainingMeters! / 1000).toStringAsFixed(1)} km',
+                                formatRemainingDistance(v.remainingMeters!),
                                 textAlign: TextAlign.end,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800,
@@ -390,11 +423,18 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
                               color: Brand.orange),
                           const SizedBox(width: 6),
                           Expanded(
-                              child: Text(context.tr('trk.stale'),
+                              child: Text(
+                                  '${context.tr(unavailable ? 'trk.unavailable' : 'trk.stale')} · ${trackingAgeLabel(context, age)}',
                                   style: const TextStyle(
                                       fontSize: 12.5,
                                       color: Brand.orange,
                                       fontWeight: FontWeight.w700))),
+                          TextButton(
+                              onPressed: () => ref
+                                  .read(trackingFeedProvider(widget.bookingId)
+                                      .notifier)
+                                  .refresh(),
+                              child: Text(context.tr('retry'))),
                         ]),
                       ),
                   ]),
@@ -404,4 +444,13 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
       ]),
     );
   }
+}
+
+/// "Last update 45 s ago" / "Last update 3 min ago"; empty when there has never been an update.
+String trackingAgeLabel(BuildContext context, int? ageSeconds) {
+  if (ageSeconds == null) return '';
+  final value = ageSeconds < 120
+      ? '$ageSeconds ${context.tr('trk.secondsAgo')}'
+      : '${ageSeconds ~/ 60} ${context.tr('trk.minutesAgo')}';
+  return '${context.tr('trk.lastUpdate')} $value';
 }
