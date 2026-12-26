@@ -259,7 +259,10 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
               context.canPop() ? context.pop() : context.go('/c/bookings'),
         ),
       ),
+      // A failed background refresh keeps the last loaded booking on screen (the tracking card shows its own
+      // delayed/unavailable state); the full-page error is only for a booking that never loaded.
       body: async.when(
+        skipError: async.hasValue,
         loading: () => const SkeletonList(count: 4, itemHeight: 110),
         error: (e, _) => ErrorState(
           error: e,

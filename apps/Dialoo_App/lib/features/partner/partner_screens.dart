@@ -994,7 +994,9 @@ class _PartnerJobDetailScreenState
       appBar: AppBar(
         title: Text(async.valueOrNull?.code ?? context.tr('bk.code')),
       ),
+      // Keep the last loaded job (and its sharing card) on screen when a background refresh fails.
       body: async.when(
+        skipError: async.hasValue,
         loading: () => const SkeletonList(count: 4, itemHeight: 110),
         error: (e, _) => ErrorState(
           error: e,
