@@ -1,7 +1,7 @@
 name: dialoo
 description: Dialoo - native Flutter app (Customer + Partner) for the existing Dialoo Spring Boot backend.
 publish_to: "none"
-version: 2.3.1+231
+version: 2.3.2+232
 
 environment:
   sdk: ">=3.13.0 <4.0.0"
