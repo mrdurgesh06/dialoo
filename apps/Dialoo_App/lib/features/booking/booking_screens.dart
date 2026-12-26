@@ -667,15 +667,21 @@ class _TotalRow extends StatelessWidget {
     const Icon(Icons.receipt_long_outlined, size: 20, color: Brand.blue),
     const SizedBox(width: 10),
     Expanded(
+      flex: 3,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(context.tr('co.total'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
         Text(note, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: paid ? Brand.green : Brand.muted)),
       ]),
     ),
     const SizedBox(width: 8),
+    // Align fills the flexible slot so the amount sits at the right edge, yet can still wrap on huge text.
     Flexible(
-      child: Text(amount, textAlign: TextAlign.end,
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink)),
+      flex: 2,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Text(amount, textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink)),
+      ),
     ),
   ]);
 }
@@ -751,28 +757,32 @@ class _TrackingMapCard extends StatelessWidget {
               top: 8,
               left: 8,
               right: 8,
+              // Each pill sizes to its text (no Spacer stealing a flex share); the ETA pill keeps
+              // "5 min · 1.9 km" short so both fit side by side on a 320 dp screen.
               child: Row(children: [
                 Flexible(child: MapPill(child: StatusDotLabel(label: stateLabel, color: stateColor))),
-                const Spacer(),
+                const SizedBox(width: 8),
                 if (showProgress)
                   Flexible(
-                    flex: 2,
-                    child: MapPill(
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.schedule_rounded, size: 15, color: Brand.blue),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            [
-                              if (arriving) context.tr('trk.arrivingNow')
-                              else if (tracking.etaMinutes != null) '${context.tr('trk.eta')} ${tracking.etaMinutes} ${context.tr('trk.min')}',
-                              formatRemainingDistance(tracking.remainingMeters!),
-                            ].join('  |  '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: MapPill(
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.schedule_rounded, size: 15, color: Brand.blue),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              [
+                                if (arriving) context.tr('trk.arrivingNow')
+                                else if (tracking.etaMinutes != null) '${tracking.etaMinutes} ${context.tr('trk.min')}',
+                                formatRemainingDistance(tracking.remainingMeters!),
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      ]),
+                        ]),
+                      ),
                     ),
                   ),
               ]),

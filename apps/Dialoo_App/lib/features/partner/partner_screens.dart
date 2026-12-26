@@ -1124,7 +1124,12 @@ class _PartnerJobDetailScreenState
               const SizedBox(width: 10),
               Expanded(child: Text(context.tr('co.total'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
               const SizedBox(width: 8),
-              Flexible(child: Text(rupees(b.finalAmount ?? b.total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink))),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(rupees(b.finalAmount ?? b.total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink)),
+                ),
+              ),
             ]),
           ]),
         ),

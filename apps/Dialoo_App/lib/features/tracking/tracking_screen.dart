@@ -44,6 +44,7 @@ class _LiveTrackMapState extends State<LiveTrackMap>
     with SingleTickerProviderStateMixin {
   GoogleMapController? _c;
   bool _fitted = false;
+  Size? _mapSize; // last laid-out size of the map, for a bounds margin that fits small cards
   BitmapDescriptor? _home, _vehicle;
   LatLng? _animated;
   late final AnimationController _glide;
@@ -166,11 +167,18 @@ class _LiveTrackMapState extends State<LiveTrackMap>
       await c.animateCamera(CameraUpdate.newLatLngZoom(d, 17));
       return;
     }
-    final sw = LatLng(math.min(p.latitude, d.latitude), math.min(p.longitude, d.longitude));
-    final ne = LatLng(math.max(p.latitude, d.latitude), math.max(p.longitude, d.longitude));
+    // Frame the partner, the destination and the route between them.
+    final pts = [p, d, ...widget.route];
+    final sw = LatLng(pts.map((e) => e.latitude).reduce(math.min), pts.map((e) => e.longitude).reduce(math.min));
+    final ne = LatLng(pts.map((e) => e.latitude).reduce(math.max), pts.map((e) => e.longitude).reduce(math.max));
+    // The margin scales with the map: a fixed 72 px on a 210 px card (44 px of it under the pills) left
+    // almost no room, so the camera zoomed out to city level and the two markers sat on top of each other.
+    final size = _mapSize;
+    final usable = size == null ? 160.0 : math.min(size.width, size.height - widget.topInset);
+    final padding = (usable * .16).clamp(20.0, 72.0);
     try {
       await c.animateCamera(CameraUpdate.newLatLngBounds(
-          LatLngBounds(southwest: sw, northeast: ne), 72));
+          LatLngBounds(southwest: sw, northeast: ne), padding));
     } catch (_) {
       // newLatLngBounds throws before the map has a size; fall back to centring on the partner.
       await c.animateCamera(CameraUpdate.newLatLngZoom(p, 15));
@@ -239,6 +247,13 @@ class _LiveTrackMapState extends State<LiveTrackMap>
                     BitmapDescriptor.hueAzure),
             anchor: coincident ? const Offset(0, .5) : const Offset(.5, .5)),
     };
+    return LayoutBuilder(builder: (context, constraints) {
+      _mapSize = constraints.biggest;
+      return _buildMap(context, target, markers);
+    });
+  }
+
+  Widget _buildMap(BuildContext context, LatLng target, Set<Marker> markers) {
     return Stack(children: [
       GoogleMap(
         initialCameraPosition: CameraPosition(target: target, zoom: 15),

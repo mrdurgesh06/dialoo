@@ -32,7 +32,8 @@ val mapsApiKey: String = (
     ).trim()
 if (mapsApiKey.isEmpty()) {
     val msg = "MAPS_API_KEY is not set - the Google Map will stay blank/grey. Add MAPS_API_KEY=<android key> to android/local.properties (see docs/GOOGLE-MAPS-SETUP.md)."
-    if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) throw GradleException(msg) else logger.warn("WARNING: $msg")
+    // Release and profile APKs go onto real phones, so a missing key must stop the build instead of shipping a grey map.
+    if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) || it.contains("profile", ignoreCase = true) }) throw GradleException(msg) else logger.warn("WARNING: $msg")
 }
 
 // ---- API environment policy (see lib/core/config/app_config.dart) ----
