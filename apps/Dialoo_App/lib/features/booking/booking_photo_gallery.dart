@@ -5,7 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../app/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 import 'booking_data.dart';
 
 class BookingPhotoGallery extends ConsumerStatefulWidget {
@@ -13,9 +15,18 @@ class BookingPhotoGallery extends ConsumerStatefulWidget {
     super.key,
     required this.bookingId,
     this.workStage,
+    this.compact = false,
+    this.page = false,
   });
   final int bookingId;
   final String? workStage;
+
+  /// Compact: upload buttons (when allowed) plus one "Booking photos (n) >" row that opens the gallery page.
+  final bool compact;
+
+  /// Used by the gallery page itself: photos load automatically, so the "View booking photos" button is only
+  /// offered as a retry after a failure.
+  final bool page;
 
   @override
   ConsumerState<BookingPhotoGallery> createState() =>
@@ -121,8 +132,64 @@ class _BookingPhotoGalleryState extends ConsumerState<BookingPhotoGallery> {
     if (retry == true && mounted) await _load();
   }
 
+  Future<void> _openPage() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (page) => Scaffold(
+        appBar: AppBar(title: Text(page.tr('bk.photos'))),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [BookingPhotoGallery(bookingId: widget.bookingId, page: true)],
+        ),
+      ),
+    ));
+    if (mounted) await _load();
+  }
+
+  Widget _compact(BuildContext context) {
+    final stage = widget.workStage;
+    final tile = ActionTile(
+      icon: Icons.photo_library_outlined,
+      label: context.tr('bk.photos'),
+      count: _photos?.length,
+      busy: _loading && _photos == null,
+      onTap: _openPage,
+    );
+    if (!_uploadEnabled || stage == null) return tile;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(context.tr(stage == 'BEFORE' ? 'photo.before' : 'photo.after'),
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 8),
+                  side: const BorderSide(color: Brand.line, width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: _uploading ? null : () => _upload(ImageSource.camera),
+              icon: const Icon(Icons.photo_camera_outlined, size: 18),
+              label: Text(context.tr('photo.camera'), overflow: TextOverflow.ellipsis),
+            )),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 8),
+                  side: const BorderSide(color: Brand.line, width: 1.2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+              onPressed: _uploading ? null : () => _upload(ImageSource.gallery),
+              icon: const Icon(Icons.photo_library_outlined, size: 18),
+              label: Text(context.tr('photo.gallery'), overflow: TextOverflow.ellipsis),
+            )),
+          ]),
+          if (_uploading) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+        ]),
+      ),
+      const Divider(height: 1, thickness: 1),
+      tile,
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.compact) return _compact(context);
     final stage = widget.workStage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,7 +217,7 @@ class _BookingPhotoGalleryState extends ConsumerState<BookingPhotoGallery> {
           ),
           if (_uploading) const LinearProgressIndicator(),
         ],
-        OutlinedButton.icon(
+        if (!widget.page || _failed) OutlinedButton.icon(
           onPressed: _loading || _uploading ? null : _load,
           icon: const Icon(Icons.photo_library_outlined),
           label: Text(context.tr(_loading ? 'loading' : _failed ? 'retry' : 'photo.view')),

@@ -14,6 +14,7 @@ import '../../app/theme/app_theme.dart';
 import '../../core/localization/catalog_text.dart';
 import '../../core/network/json.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 import 'booking_data.dart';
 import 'booking_photo_gallery.dart';
 import 'review_editor.dart';
@@ -248,6 +249,126 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
     }
   }
 
+  void _showTimeline(Booking b) {
+    final timeline = b.timeline;
+    showTimelineSheet(context, [
+      for (final t in timeline)
+        (
+          title: context.tr('st.${t['to_status']}'),
+          subtitle: '${fmtDate(toUtc(t['created_at']), context)}${t['reason'] != null ? ' · ${t['reason']}' : ''}',
+          current: identical(t, timeline.last) && b.status != 'COMPLETED',
+        ),
+    ]);
+  }
+
+  /// Compact booking detail: live map (or arrival banner), partner card with stepper and Call / Chat,
+  /// start code, address + total, then one grouped list of secondary actions.
+  Widget _detailList(BuildContext context, Booking b, TrackingView? tracking, bool arrived) {
+    final cfg = ref.watch(trackingConfigProvider).valueOrNull ?? const TrackingConfig();
+    final service = context.catalog(b.raw, 'service_name') ?? context.catalog(b.raw, 'category') ?? '';
+    final (_, statusColor) = StatusChip.colors(b.status);
+    final statusLabel = arrived ? context.tr('trk.arrivedShort') : context.tr('st.${b.status}');
+    final canCall = b.providerPhone != null && (!b.isTerminal || b.status == 'COMPLETED');
+    final canChat = BookingRules.chatOpen(b.status);
+    final showCode = b.startCode != null && !b.isTerminal && b.status != 'IN_PROGRESS' && b.status != 'REQUESTED';
+    final inspectionOnly = (toInt(b.raw['inspection_only_completed']) ?? 0) > 0;
+    const gap = SizedBox(height: 10);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+      children: [
+        if (tracking != null) ...[
+          if (arrived)
+            const _ArrivedBanner()
+          else
+            _TrackingMapCard(
+              booking: b,
+              tracking: tracking,
+              cfg: cfg,
+              onExpand: () => context.push('/c/booking/${b.id}/track'),
+              onRetry: () => ref.read(trackingFeedProvider(b.id).notifier).refresh(),
+            ),
+          gap,
+        ],
+        DetailCard(
+          child: Column(children: [
+            Row(children: [
+              SharedPartnerImage(
+                url: b.raw['photo_url']?.toString(),
+                size: 48,
+                fallback: b.avatarIndex > 0 ? PartnerAvatar(index: b.avatarIndex, size: 48) : EmojiAvatar(b.avatarEmoji, size: 48),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(b.businessName ?? '', maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Brand.ink)),
+                  if (service.isNotEmpty)
+                    Text(service, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 3),
+                  StatusDotLabel(label: statusLabel, color: arrived ? Brand.green : statusColor),
+                ]),
+              ),
+              if (canCall) ...[
+                const SizedBox(width: 6),
+                RoundIconAction(icon: Icons.call_outlined, tooltip: context.tr('bk.call'), onPressed: () => callNumber(context, b.providerPhone)),
+              ],
+              if (canChat) ...[
+                const SizedBox(width: 8),
+                RoundIconAction(icon: Icons.chat_bubble_outline, tooltip: context.tr('bk.chat'), onPressed: () => context.push('/c/booking/${b.id}/chat')),
+              ],
+            ]),
+            if (BookingStatusSteps.stages.contains(b.status)) ...[
+              const SizedBox(height: 12),
+              BookingStatusSteps(status: b.status, arrived: arrived, inspectionOnly: inspectionOnly),
+            ],
+          ]),
+        ),
+        if (showCode) ...[gap, StartCodeCard(code: b.startCode!)],
+        gap,
+        DetailCard(
+          child: Column(children: [
+            _InfoRow(icon: Icons.location_on_outlined, text: b.serviceAddress),
+            if (b.scheduledAt != null) _InfoRow(icon: Icons.event_outlined, text: fmtDate(b.scheduledAt, context)),
+            if (b.etaMinutes != null && b.status == 'ACCEPTED')
+              _InfoRow(icon: Icons.timer_outlined, text: '~${b.etaMinutes} ${context.tr('trk.min')}'),
+            const Divider(height: 18),
+            _TotalRow(amount: rupees(b.finalAmount ?? b.total), note: context.tr(b.paid ? 'bk.paid' : 'bk.unpaid'), paid: b.paid),
+          ]),
+        ),
+        gap,
+        ActionGroup(children: [
+          if (b.raw['snapshot_pricing_type'] == 'INSPECTION_QUOTE') InspectionQuotationsButton(booking: b, tile: true),
+          AdditionalWorkButton(booking: b, tile: true),
+          BookingPhotoGallery(key: ValueKey(b.id), bookingId: b.id, compact: true),
+          if (b.timeline.isNotEmpty) ActionTile(icon: Icons.history_rounded, label: context.tr('bk.timeline'), onTap: () => _showTimeline(b)),
+          BookingComplaintsButton(bookingId: b.id, tile: true),
+        ]),
+        if (b.status == 'COMPLETED') ...[
+          const SizedBox(height: 14),
+          BusyButton(label: context.tr('bk.rate'), icon: Icons.star_outline_rounded, onPressed: () => _review(b)),
+          if (b.providerId > 0) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: () => context.push(_rebookPath(b)), child: Text(context.tr('bk.rebook'))),
+          ],
+        ],
+        if (BookingRules.customerCanCancel(b.status)) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Brand.red,
+                minimumSize: const Size(200, 44),
+                side: const BorderSide(color: Color(0xFFF3B4B4), width: 1.2),
+              ),
+              onPressed: _busy ? null : () => _cancel(b),
+              child: Text(context.tr('bk.cancel')),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(bookingDetailProvider(widget.id));
@@ -269,7 +390,6 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
           onRetry: () => ref.invalidate(bookingDetailProvider(widget.id)),
         ),
         data: (b) {
-          final timeline = b.timeline;
           final tracking = b.status == 'ON_THE_WAY'
               ? ref.watch(trackingFeedProvider(b.id))
               : null;
@@ -289,332 +409,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                   .read(bookingDetailProvider(widget.id).future)
                   .catchError((_) => b);
             },
-            child: ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                if (tracking != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: SizedBox(
-                      height: arrived ? 162 : 196,
-                      child: LiveTrackMap(
-                        destination:
-                            tracking.snap?.destination ??
-                            (b.latitude != null && b.longitude != null
-                                ? LatLng(b.latitude!, b.longitude!)
-                                : null),
-                        partner: tracking.live,
-                        route: arrived ? const [] : tracking.route,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Icon(
-                            arrived ? Icons.check_circle : Icons.two_wheeler,
-                            color: arrived ? Brand.green : Brand.blue,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  arrived
-                                      ? context.tr('trk.arrived')
-                                      : context.tr('st.ON_THE_WAY'),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                ..._progressLines(context, tracking,
-                                    ref.watch(trackingConfigProvider).valueOrNull ??
-                                        const TrackingConfig()),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: context.tr('bk.track'),
-                            onPressed: () =>
-                                context.push('/c/booking/${b.id}/track'),
-                            icon: const Icon(Icons.fullscreen),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            SharedPartnerImage(url: b.raw['photo_url']?.toString(), size: 44, fallback: b.avatarIndex > 0 ? PartnerAvatar(index: b.avatarIndex, size: 44) : EmojiAvatar(b.avatarEmoji, size: 44)),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    b.businessName ?? '',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge,
-                                  ),
-                                  Text(
-                                    context.catalog(b.raw, 'service_name') ?? context.catalog(b.raw, 'category') ?? '',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        if (!arrived) StatusChip(b.status),
-                        const SizedBox(height: 12),
-                        BookingStatusSteps(status: b.status, arrived: arrived, inspectionOnly: (toInt(b.raw['inspection_only_completed']) ?? 0) > 0),
-                        Wrap(
-                          children: [
-                            if (b.providerPhone != null &&
-                                (!b.isTerminal || b.status == 'COMPLETED'))
-                              IconButton(
-                                tooltip: context.tr('bk.call'),
-                                onPressed: () =>
-                                    callNumber(context, b.providerPhone),
-                                icon: const Icon(
-                                  Icons.call_outlined,
-                                  color: Brand.blue,
-                                ),
-                              ),
-                            if (BookingRules.chatOpen(b.status))
-                              IconButton(
-                                tooltip: context.tr('bk.chat'),
-                                onPressed: () =>
-                                    context.push('/c/booking/${b.id}/chat'),
-                                icon: const Icon(
-                                  Icons.chat_bubble_outline,
-                                  color: Brand.blue,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (b.startCode != null &&
-                    !b.isTerminal &&
-                    b.status != 'IN_PROGRESS' &&
-                    b.status != 'REQUESTED')
-                  Container(
-                    margin: const EdgeInsets.only(top: 16),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Brand.blueSoft,
-                      borderRadius: BorderRadius.circular(Brand.radius),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          context.tr('bk.startCode'),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Brand.blue,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          b.startCode!.split('').join('  '),
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1,
-                            color: Brand.ink,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          context.tr('bk.startCode.help'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Brand.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.location_on_outlined,
-                              size: 20,
-                              color: Brand.blue,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(b.serviceAddress)),
-                          ],
-                        ),
-                        if (b.scheduledAt != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.event,
-                                  size: 20,
-                                  color: Brand.blue,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(fmtDate(b.scheduledAt, context)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (b.etaMinutes != null && b.status == 'ACCEPTED')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.timer_outlined,
-                                  size: 20,
-                                  color: Brand.blue,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '~${b.etaMinutes} ${context.tr('trk.min')}',
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                context.tr('bk.payment'),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            Flexible(
-                              child: Text(
-                                b.paid
-                                    ? context.tr('bk.paid')
-                                    : context.tr('bk.unpaid'),
-                                style: TextStyle(
-                                  color: b.paid ? Brand.green : Brand.muted,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                context.tr('co.total'),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            Flexible(
-                              child: Text(
-                                rupees(b.finalAmount ?? b.total),
-                                textAlign: TextAlign.end,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                InspectionQuotationsButton(booking: b),
-                AdditionalWorkButton(booking: b),
-                BookingComplaintsButton(bookingId: b.id),
-                BookingPhotoGallery(key: ValueKey(b.id), bookingId: b.id),
-                if (b.status == 'COMPLETED' && b.providerId > 0) ...[
-                  OutlinedButton(
-                    onPressed: () => context.push(_rebookPath(b)),
-                    child: Text(context.tr('bk.rebook')),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (b.status == 'COMPLETED') ...[
-                  const SizedBox(height: 10),
-                  BusyButton(
-                    label: context.tr('bk.rate'),
-                    icon: Icons.star_outline_rounded,
-                    onPressed: () => _review(b),
-                  ),
-                ],
-                if (BookingRules.customerCanCancel(b.status)) ...[
-                  const SizedBox(height: 10),
-                  TextButton(
-                    onPressed: _busy ? null : () => _cancel(b),
-                    child: Text(
-                      context.tr('bk.cancel'),
-                      style: const TextStyle(color: Brand.red),
-                    ),
-                  ),
-                ],
-                if (timeline.isNotEmpty) ...[
-                  SectionTitle(context.tr('bk.timeline')),
-                  for (final t in timeline)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.circle,
-                        size: 10,
-                        color: identical(t, timeline.last) && b.status != 'COMPLETED' ? Brand.blue : Brand.green,
-                      ),
-                      title: Text(context.tr('st.${t['to_status']}')),
-                      subtitle: Text(
-                        '${fmtDate(toUtc(t['created_at']), context)}${t['reason'] != null ? ' · ${t['reason']}' : ''}',
-                      ),
-                    ),
-                ],
-              ],
-            ),
+            child: _detailList(context, b, tracking, arrived),
           );
         },
       ),
@@ -645,11 +440,12 @@ class BookingStatusSteps extends StatelessWidget {
     bool done(int i) => i < idx || status == 'COMPLETED';
     Color color(int i) => done(i) ? Brand.green : i == idx ? Brand.blue : Brand.line;
     String label(int i) => arrived && flow[i] == 'ON_THE_WAY'
-        ? context.tr('trk.arrived') : context.tr('st.${flow[i]}');
+        ? context.tr('trk.arrivedShort') : context.tr('st.${flow[i]}');
     Widget marker(int i) => Container(
-      height: 24, width: 24,
-      decoration: BoxDecoration(color: color(i), shape: BoxShape.circle),
-      child: Icon(done(i) ? Icons.check : Icons.circle, size: done(i) ? 15 : 7,
+      height: 22, width: 22,
+      decoration: BoxDecoration(color: color(i), shape: BoxShape.circle,
+        border: i == idx && !done(i) ? Border.all(color: Brand.blueSoft, width: 3) : null),
+      child: Icon(done(i) ? Icons.check : Icons.circle, size: done(i) ? 14 : 7,
         color: i <= idx ? Colors.white : Brand.muted),
     );
     if (vertical) {
@@ -668,7 +464,7 @@ class BookingStatusSteps extends StatelessWidget {
       ]);
     }
     return Stack(children: [
-      Positioned(top: 11, left: 0, right: 0, child: Row(children: [
+      Positioned(top: 10, left: 0, right: 0, child: Row(children: [
         const Spacer(),
         for (var i = 1; i < flow.length; i++)
           Expanded(flex: 2, child: Container(height: 2, color: color(i))),
@@ -847,28 +643,164 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 }
 
-/// ETA / distance / freshness lines for the booking card. Distance and ETA appear only for a recent fix;
-/// a delayed or lost signal is stated with the time of the last update instead of showing old numbers.
-List<Widget> _progressLines(BuildContext context, TrackingView t, TrackingConfig cfg) {
-  if (t.arrived) return const [];
-  final now = DateTime.now();
-  final freshness = t.freshness(now, cfg);
-  final lines = <Widget>[];
-  if (t.showProgress(now, cfg)) {
-    if (isArrivingNow(t.remainingMeters, cfg)) {
-      lines.add(Text(context.tr('trk.arrivingNow')));
-    } else if (t.etaMinutes != null) {
-      lines.add(Text('${context.tr('trk.eta')} ${t.etaMinutes} ${context.tr('trk.min')}'));
-    }
-    lines.add(Text(formatRemainingDistance(t.remainingMeters!)));
-  } else if (t.active && freshness == LocationFreshness.none) {
-    lines.add(Text(context.tr('trk.waiting')));
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 20, color: Brand.blue),
+      const SizedBox(width: 10),
+      Expanded(child: Text(text, style: const TextStyle(fontSize: 14, color: Brand.ink))),
+    ]),
+  );
+}
+
+class _TotalRow extends StatelessWidget {
+  const _TotalRow({required this.amount, required this.note, required this.paid});
+  final String amount, note;
+  final bool paid;
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    const Icon(Icons.receipt_long_outlined, size: 20, color: Brand.blue),
+    const SizedBox(width: 10),
+    Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr('co.total'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        Text(note, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: paid ? Brand.green : Brand.muted)),
+      ]),
+    ),
+    const SizedBox(width: 8),
+    Flexible(
+      child: Text(amount, textAlign: TextAlign.end,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink)),
+    ),
+  ]);
+}
+
+class _ArrivedBanner extends StatelessWidget {
+  const _ArrivedBanner();
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE8F8EF),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFBFE8CF)),
+    ),
+    child: Row(children: [
+      const Icon(Icons.check_circle_rounded, color: Brand.green, size: 30),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(context.tr('trk.arrived'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Brand.ink)),
+          Text(context.tr('trk.arrivedSub'), style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      ),
+    ]),
+  );
+}
+
+/// Live map with the tracking state and ETA / distance as pills over the map. Distance and ETA appear only
+/// for a recent fix; a delayed or lost signal says when the last update came instead of showing old numbers.
+class _TrackingMapCard extends StatelessWidget {
+  const _TrackingMapCard({required this.booking, required this.tracking, required this.cfg, required this.onExpand, required this.onRetry});
+  final Booking booking;
+  final TrackingView tracking;
+  final TrackingConfig cfg;
+  final VoidCallback onExpand, onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final freshness = tracking.freshness(now, cfg);
+    final showProgress = tracking.showProgress(now, cfg);
+    final arriving = showProgress && isArrivingNow(tracking.remainingMeters, cfg);
+    final stale = tracking.active && (freshness == LocationFreshness.delayed || freshness == LocationFreshness.unavailable);
+    final (stateLabel, stateColor) = switch (freshness) {
+      LocationFreshness.live => (context.tr('trk.live'), Brand.green),
+      LocationFreshness.delayed => (context.tr('trk.delayedShort'), Brand.orange),
+      LocationFreshness.unavailable => (context.tr('trk.lostShort'), Brand.red),
+      LocationFreshness.none => (context.tr('trk.waiting'), Brand.muted),
+    };
+    final destination = tracking.snap?.destination ??
+        (booking.latitude != null && booking.longitude != null ? LatLng(booking.latitude!, booking.longitude!) : null);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Brand.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 210,
+          child: Stack(children: [
+            Positioned.fill(
+              child: LiveTrackMap(
+                destination: destination,
+                partner: tracking.live,
+                route: tracking.route,
+                onExpand: onExpand,
+                topInset: 44,
+              ),
+            ),
+            Positioned(
+              top: 8,
+              left: 8,
+              right: 8,
+              child: Row(children: [
+                Flexible(child: MapPill(child: StatusDotLabel(label: stateLabel, color: stateColor))),
+                const Spacer(),
+                if (showProgress)
+                  Flexible(
+                    flex: 2,
+                    child: MapPill(
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.schedule_rounded, size: 15, color: Brand.blue),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            [
+                              if (arriving) context.tr('trk.arrivingNow')
+                              else if (tracking.etaMinutes != null) '${context.tr('trk.eta')} ${tracking.etaMinutes} ${context.tr('trk.min')}',
+                              formatRemainingDistance(tracking.remainingMeters!),
+                            ].join('  |  '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+        if (stale)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            child: Row(children: [
+              Icon(freshness == LocationFreshness.unavailable ? Icons.signal_wifi_connected_no_internet_4 : Icons.sync,
+                  size: 16, color: Brand.orange),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${context.tr(freshness == LocationFreshness.unavailable ? 'trk.unavailable' : 'trk.stale')} · ${trackingAgeLabel(context, tracking.ageSeconds(now))}',
+                  style: const TextStyle(fontSize: 12.5, color: Brand.orange, fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton(onPressed: onRetry, child: Text(context.tr('retry'))),
+            ]),
+          )
+        else if (tracking.active && freshness == LocationFreshness.none)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Text(context.tr('trk.waiting'), style: Theme.of(context).textTheme.bodySmall),
+          ),
+      ]),
+    );
   }
-  if (t.active && (freshness == LocationFreshness.delayed || freshness == LocationFreshness.unavailable)) {
-    lines.add(Text(
-      '${context.tr(freshness == LocationFreshness.unavailable ? 'trk.unavailable' : 'trk.stale')} · ${trackingAgeLabel(context, t.ageSeconds(now))}',
-      style: const TextStyle(color: Brand.orange),
-    ));
-  }
-  return lines;
 }

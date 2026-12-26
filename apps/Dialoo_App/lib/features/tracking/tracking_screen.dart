@@ -20,20 +20,36 @@ class LiveTrackMap extends StatefulWidget {
       {super.key,
       required this.destination,
       this.partner,
-      this.route = const []});
+      this.route = const [],
+      this.onExpand,
+      this.topInset = 0,
+      this.controlsOnTop = false});
   final LatLng? destination;
   final LatLng? partner;
   final List<LatLng> route;
+
+  /// When set, a full-screen button is shown with the map controls.
+  final VoidCallback? onExpand;
+
+  /// Height covered by overlays at the top (status pills); camera fitting keeps markers below it.
+  final double topInset;
+
+  /// Put the map buttons top-right (used where a panel covers the bottom of the map).
+  final bool controlsOnTop;
   @override
   State<LiveTrackMap> createState() => _LiveTrackMapState();
 }
 
-class _LiveTrackMapState extends State<LiveTrackMap> {
+class _LiveTrackMapState extends State<LiveTrackMap>
+    with SingleTickerProviderStateMixin {
   GoogleMapController? _c;
   bool _fitted = false;
   BitmapDescriptor? _home, _vehicle;
   LatLng? _animated;
-  Timer? _animation;
+  late final AnimationController _glide;
+  LatLng? _glideFrom, _glideTo;
+  DateTime? _lastFixAt;
+  DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
   bool _followEnabled = true;
   bool _cameraUpdating = false;
 
@@ -41,7 +57,42 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
   void initState() {
     super.initState();
     _animated = widget.partner;
+    _glide = AnimationController(vsync: this)..addListener(_onGlide);
     _loadIcons();
+  }
+
+  /// Moves the partner marker along the straight line between two fixes. Marker updates cross the platform
+  /// channel, so frames are throttled to ~30 per second; the final position is always applied.
+  void _onGlide() {
+    final from = _glideFrom, to = _glideTo;
+    if (from == null || to == null || !mounted) return;
+    final now = DateTime.now();
+    final done = _glide.value >= 1;
+    if (!done && now.difference(_lastFrame).inMilliseconds < 33) return;
+    _lastFrame = now;
+    final t = Curves.easeInOut.transform(_glide.value);
+    setState(() => _animated = LatLng(
+        from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t));
+  }
+
+  /// Glide time follows the update interval (so the marker keeps moving until the next fix arrives),
+  /// bounded to 0.6–4 s. Jumps of more than ~2 km (a resumed journey, a corrected fix) are not animated.
+  void _moveMarker(LatLng to) {
+    final from = _animated;
+    final now = DateTime.now();
+    final interval = _lastFixAt == null ? 1000 : now.difference(_lastFixAt!).inMilliseconds;
+    _lastFixAt = now;
+    if (from == null ||
+        (from.latitude - to.latitude).abs() + (from.longitude - to.longitude).abs() > .02) {
+      _glide.stop();
+      setState(() => _animated = to);
+      return;
+    }
+    _glideFrom = from;
+    _glideTo = to;
+    _glide.duration = Duration(milliseconds: (interval * .9).clamp(600, 4000).round());
+    _glide.forward(from: 0);
   }
 
   Future<BitmapDescriptor> _icon(IconData icon, Color color) async {
@@ -83,7 +134,7 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
 
   @override
   void dispose() {
-    _animation?.cancel();
+    _glide.dispose();
     super.dispose();
   }
 
@@ -92,23 +143,11 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
     super.didUpdateWidget(old);
     final p = widget.partner;
     if (p != old.partner) {
-      _animation?.cancel();
-      final from = _animated;
-      if (p == null || from == null) {
-        _animated = p;
+      if (p == null) {
+        _glide.stop();
+        _animated = null;
       } else {
-        var frame = 0;
-        _animation = Timer.periodic(const Duration(milliseconds: 50), (timer) {
-          if (!mounted) {
-            timer.cancel();
-            return;
-          }
-          final t = ++frame / 12;
-          setState(() => _animated = LatLng(
-              from.latitude + (p.latitude - from.latitude) * t,
-              from.longitude + (p.longitude - from.longitude) * t));
-          if (frame >= 12) timer.cancel();
-        });
+        _moveMarker(p);
       }
       if (p != null && _followEnabled) _follow(p);
     } else if (widget.destination != old.destination && _followEnabled) {
@@ -223,40 +262,65 @@ class _LiveTrackMapState extends State<LiveTrackMap> {
         zoomControlsEnabled: false,
         mapToolbarEnabled: false,
         compassEnabled: false,
+        padding: EdgeInsets.only(top: widget.topInset),
         onCameraMoveStarted: () {
           if (!_cameraUpdating && _followEnabled) {
             setState(() => _followEnabled = false);
           }
         },
       ),
+      // Controls sit bottom-right so the top edge stays free for status pills and the Google logo
+      // (bottom-left) is never covered.
       Positioned(
-          top: 8,
+          top: widget.controlsOnTop ? 8 + widget.topInset : null,
+          bottom: widget.controlsOnTop ? null : 8,
           right: 8,
-          child: Column(children: [
-            FloatingActionButton.small(
-                heroTag: null,
-                backgroundColor: Colors.white,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.onExpand != null) ...[
+              _MapButton(
+                  icon: Icons.open_in_full_rounded,
+                  tooltip: context.tr('trk.expand'),
+                  onPressed: widget.onExpand!),
+              const SizedBox(height: 6),
+            ],
+            // Recenter frames partner and destination and turns camera follow back on; dragging the map turns it off.
+            _MapButton(
+                icon: _followEnabled ? Icons.my_location : Icons.location_searching,
+                tooltip: context.tr(_followEnabled ? 'trk.followOn' : 'trk.recenter'),
+                active: _followEnabled,
                 onPressed: () {
                   setState(() => _followEnabled = true);
                   _follow(widget.partner, force: true);
-                },
-                tooltip: context.tr('trk.recenter'),
-                child: const Icon(Icons.center_focus_strong, color: Brand.blue)),
-            const SizedBox(height: 4),
-            FloatingActionButton.small(
-                heroTag: null,
-                backgroundColor: _followEnabled ? Brand.blue : Colors.white,
-                onPressed: () {
-                  setState(() => _followEnabled = !_followEnabled);
-                  if (_followEnabled) _follow(widget.partner, force: true);
-                },
-                tooltip: context.tr(_followEnabled ? 'trk.followOn' : 'trk.followOff'),
-                child: Icon(
-                    _followEnabled ? Icons.navigation : Icons.navigation_outlined,
-                    color: _followEnabled ? Colors.white : Brand.blue)),
+                }),
           ]))
     ]);
   }
+}
+
+class _MapButton extends StatelessWidget {
+  const _MapButton({required this.icon, required this.tooltip, required this.onPressed, this.active = false});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool active;
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: Colors.white,
+      elevation: 3,
+      shadowColor: const Color(0x55000000),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onPressed,
+        child: SizedBox.square(
+          dimension: 40,
+          child: Icon(icon, size: 21, color: active ? Brand.blue : Brand.muted),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Customer live tracking. States follow the backend: NONE -> ACTIVE (journey) -> ARRIVED | ENDED.
@@ -353,6 +417,7 @@ class _LiveTrackingScreenState extends ConsumerState<LiveTrackingScreen>
               : snap == null
                   ? const Center(child: CircularProgressIndicator())
                   : LiveTrackMap(
+                  controlsOnTop: true,
                   destination: snap.destination,
                   partner: (snap.active == true || v.arrived) ? v.live : null,
                   route: v.arrived ? const [] : v.route),

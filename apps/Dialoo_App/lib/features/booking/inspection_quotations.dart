@@ -5,12 +5,13 @@ import '../../core/network/json.dart';
 import '../../core/media/feature_media.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 import 'booking_data.dart';
 
 class InspectionQuotationsButton extends ConsumerWidget {
-  const InspectionQuotationsButton({super.key, required this.booking, this.partner = false, this.primary = false});
+  const InspectionQuotationsButton({super.key, required this.booking, this.partner = false, this.primary = false, this.tile = false});
   final Booking booking;
-  final bool partner, primary;
+  final bool partner, primary, tile;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,6 +22,7 @@ class InspectionQuotationsButton extends ConsumerWidget {
         ));
         if (context.mounted) ref.invalidate(bookingDetailProvider(booking.id));
     }
+    if (tile && !primary) return ActionTile(icon: Icons.request_quote_outlined, label: context.tr('inspection.title'), onTap: open);
     final label = Text(context.tr('inspection.title'));
     return primary ? FilledButton(onPressed: open, child: label) : OutlinedButton(onPressed: open, child: label);
   }

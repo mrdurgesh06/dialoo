@@ -21,6 +21,7 @@ import '../../core/network/json.dart';
 import '../../core/providers.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 import '../addresses/location_controller.dart';
 import '../booking/booking_data.dart';
 import '../booking/booking_photo_gallery.dart';
@@ -986,6 +987,183 @@ class _PartnerJobDetailScreenState
     if (mounted) await ref.read(partnerSharerProvider.notifier).stop();
   });
 
+
+  void _openNavigation(Booking b) => Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => _PartnerNavigationScreen(
+      bookingId: b.id,
+      destination: LatLng(b.latitude!, b.longitude!),
+      address: b.serviceAddress,
+      phone: b.contactPhone,
+    ),
+  ));
+
+  void _showTimeline(Booking b) {
+    final timeline = b.timeline;
+    showTimelineSheet(context, [
+      for (final t in timeline)
+        (
+          title: context.tr('st.${t['to_status']}'),
+          subtitle: '${fmtDate(toUtc(t['created_at']), context)}${t['reason'] != null ? ' · ${t['reason']}' : ''}',
+          current: identical(t, timeline.last) && b.status != 'COMPLETED',
+        ),
+    ]);
+  }
+
+  Future<void> _markPaid(Booking b) => _run(() async {
+    final repo = ref.read(bookingRepositoryProvider);
+    try {
+      final method = await showDialog<String>(
+        context: context,
+        builder: (dialog) => SimpleDialog(
+          title: Text(dialog.tr('work.paymentMethod')),
+          children: [
+            for (final option in ['CASH', 'UPI', 'BANK_TRANSFER', 'OTHER'])
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialog, option),
+                child: Text(dialog.tr('work.payment.$option')),
+              ),
+          ],
+        ),
+      );
+      if (method == null || !mounted) return;
+      await repo.markPaid(b.id, method: method);
+    } on ApiException catch (error) {
+      if (!error.isConnectivityRelated) rethrow;
+      final latest = await repo.detail(b.id).then<Booking?>(
+        (booking) => booking,
+        onError: (Object _) => null,
+      );
+      if (latest?.paid != true) rethrow;
+    }
+  });
+
+  /// Compact job detail: customer card with stepper and Call / Chat, live map + sharing state while on the way,
+  /// address and total, then one grouped list (work photos, bill, timeline, complaints).
+  Widget _jobList(BuildContext context, Booking b, SharerState share, bool arrived, bool inspectionPending) {
+    final service = context.catalog(b.raw, 'service_name') ?? context.catalog(b.raw, 'category') ?? '';
+    final (_, statusColor) = StatusChip.colors(b.status);
+    final canCall = b.contactPhone != null;
+    final canChat = BookingRules.chatOpen(b.status);
+    final hasLocation = b.latitude != null && b.longitude != null;
+    final photoStage = switch (b.status) {
+      'ACCEPTED' || 'ON_THE_WAY' => 'BEFORE',
+      'IN_PROGRESS' => 'AFTER',
+      _ => null,
+    };
+    const gap = SizedBox(height: 10);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
+      children: [
+        DetailCard(
+          child: Column(children: [
+            Row(children: [
+              const CircleAvatar(
+                radius: 24,
+                backgroundColor: Brand.blueSoft,
+                child: Icon(Icons.person_outline, color: Brand.blue),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(b.customerName ?? b.contactName ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Brand.ink)),
+                  Text('${service.isEmpty ? '' : '$service · '}${b.code}', maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 3),
+                  StatusDotLabel(
+                    label: arrived ? context.tr('trk.arrivedShort') : context.tr('st.${b.status}'),
+                    color: arrived ? Brand.green : statusColor,
+                  ),
+                ]),
+              ),
+              if (canCall) ...[
+                const SizedBox(width: 6),
+                RoundIconAction(icon: Icons.call_outlined, tooltip: context.tr('bk.call'), onPressed: () => callNumber(context, b.contactPhone)),
+              ],
+              if (canChat) ...[
+                const SizedBox(width: 8),
+                RoundIconAction(icon: Icons.chat_bubble_outline, tooltip: context.tr('bk.chat'), onPressed: () => context.push('/p/job/${b.id}/chat')),
+              ],
+            ]),
+            if (BookingStatusSteps.stages.contains(b.status)) ...[
+              const SizedBox(height: 12),
+              BookingStatusSteps(status: b.status, arrived: arrived,
+                  inspectionOnly: (toInt(b.raw['inspection_only_completed']) ?? 0) > 0),
+            ],
+          ]),
+        ),
+        if (b.status == 'ON_THE_WAY') ...[
+          gap,
+          if (hasLocation) ...[
+            _PartnerMapCard(bookingId: b.id, onExpand: () => _openNavigation(b)),
+            const SizedBox(height: 8),
+          ],
+          _ShareCard(
+            state: share,
+            onRetry: () => ref.read(partnerSharerProvider.notifier).start(b.id),
+          ),
+          if (hasLocation) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _openNavigation(b),
+              icon: const Icon(Icons.navigation_outlined, size: 19),
+              label: Text(context.tr('trk.navigate')),
+            ),
+          ],
+        ],
+        gap,
+        DetailCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _JobInfoRow(icon: Icons.location_on_outlined, text: b.serviceAddress),
+            if (b.scheduledAt != null) _JobInfoRow(icon: Icons.event_outlined, text: fmtDate(b.scheduledAt, context)),
+            if (b.partnerInstructions != null) _JobInfoRow(icon: Icons.sticky_note_2_outlined, text: b.partnerInstructions!),
+            if (b.description != null) _JobInfoRow(icon: Icons.notes_rounded, text: b.description!),
+            const Divider(height: 18),
+            Row(children: [
+              const Icon(Icons.receipt_long_outlined, size: 20, color: Brand.blue),
+              const SizedBox(width: 10),
+              Expanded(child: Text(context.tr('co.total'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+              const SizedBox(width: 8),
+              Flexible(child: Text(rupees(b.finalAmount ?? b.total), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink))),
+            ]),
+          ]),
+        ),
+        gap,
+        ActionGroup(children: [
+          if ((!inspectionPending || !arrived) && b.raw['snapshot_pricing_type'] == 'INSPECTION_QUOTE')
+            InspectionQuotationsButton(booking: b, partner: true, tile: true),
+          if (!b.isTerminal || b.status == 'COMPLETED')
+            BookingPhotoGallery(key: ValueKey(b.id), bookingId: b.id, workStage: photoStage, compact: true),
+          AdditionalWorkButton(booking: b, partner: true, tile: true),
+          if (b.timeline.isNotEmpty) ActionTile(icon: Icons.history_rounded, label: context.tr('bk.timeline'), onTap: () => _showTimeline(b)),
+          BookingComplaintsButton(bookingId: b.id, tile: true),
+        ]),
+        if (b.status == 'REQUESTED') ...[
+          const SizedBox(height: 14),
+          Center(
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Brand.red,
+                minimumSize: const Size(200, 44),
+                side: const BorderSide(color: Color(0xFFF3B4B4), width: 1.2),
+              ),
+              onPressed: _busy ? null : () => _transition(b, 'REJECTED'),
+              child: Text(context.tr('p.reject')),
+            ),
+          ),
+        ],
+        if (b.status == 'COMPLETED' && !b.paid) ...[
+          const SizedBox(height: 14),
+          BusyButton(
+            label: context.tr('p.paymentReceived'),
+            icon: Icons.payments_outlined,
+            busy: _busy,
+            onPressed: () => _markPaid(b),
+          ),
+        ],
+      ],
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(bookingDetailProvider(widget.id));
@@ -1028,191 +1206,7 @@ class _PartnerJobDetailScreenState
             bottomNavigationBar: sticky == null ? null : SafeArea(
               top: false, minimum: const EdgeInsets.fromLTRB(16, 6, 16, 8), child: sticky,
             ),
-            body: ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                // Compact identity card. The status chip sits under the name: as a ListTile trailing it
-                // consumed the whole width at large text sizes and the header failed to lay out.
-                Card(child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const CircleAvatar(child: Icon(Icons.person_outline)),
-                    const SizedBox(width: 12),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(b.customerName ?? b.contactName ?? '',
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      Text('${context.catalog(b.raw, 'service_name') ?? context.catalog(b.raw, 'category') ?? ''} · ${b.code}',
-                          style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(height: 6),
-                      StatusChip(b.status),
-                    ])),
-                  ]),
-                )),
-                Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: BookingStatusSteps(status: b.status, arrived: arrived,
-                    inspectionOnly: (toInt(b.raw['inspection_only_completed']) ?? 0) > 0)),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_outlined,
-                            color: Brand.blue,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(b.serviceAddress)),
-                        ],
-                      ),
-                      if (b.scheduledAt != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text('🗓 ${fmtDate(b.scheduledAt, context)}'),
-                        ),
-                      if (b.partnerInstructions != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text('📝 ${b.partnerInstructions}'),
-                        ),
-                      if (b.description != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(b.description!),
-                        ),
-                      const Divider(),
-                      Wrap(
-                        spacing: 14,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            context.tr('co.total'),
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          Text(
-                            rupees(b.finalAmount ?? b.total),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                if (!inspectionPending || !arrived) InspectionQuotationsButton(booking: b, partner: true),
-                AdditionalWorkButton(booking: b, partner: true),
-                BookingComplaintsButton(bookingId: b.id),
-                if (b.status == 'REQUESTED') OutlinedButton(
-                  onPressed: _busy ? null : () => _transition(b, 'REJECTED'),
-                  child: Text(context.tr('p.reject')),
-                ),
-              ]),
-              if (!b.isTerminal || b.status == 'COMPLETED')
-                BookingPhotoGallery(
-                  key: ValueKey(b.id),
-                  bookingId: b.id,
-                  workStage: switch (b.status) {
-                    'ACCEPTED' || 'ON_THE_WAY' => 'BEFORE',
-                    'IN_PROGRESS' => 'AFTER',
-                    _ => null,
-                  },
-                ),
-              if (b.status == 'ON_THE_WAY') ...[
-                const SizedBox(height: 12),
-                _ShareCard(
-                  state: share,
-                  onRetry: () =>
-                      ref.read(partnerSharerProvider.notifier).start(b.id),
-                ),
-                if (b.latitude != null && b.longitude != null)
-                  SizedBox(
-                    height: 220,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Brand.radius),
-                      child: _PartnerMap(bookingId: b.id),
-                    ),
-                  ),
-                if (b.latitude != null && b.longitude != null)
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => _PartnerNavigationScreen(
-                        bookingId: b.id,
-                        destination: LatLng(b.latitude!, b.longitude!),
-                        address: b.serviceAddress,
-                        phone: b.contactPhone,
-                      ),
-                    )),
-                    icon: const Icon(Icons.navigation_outlined),
-                    label: Text(context.tr('trk.navigate')),
-                  ),
-              ],
-              const SizedBox(height: 14),
-              if (b.contactPhone != null || BookingRules.chatOpen(b.status))
-                Row(
-                  children: [
-                    if (b.contactPhone != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => callNumber(context, b.contactPhone),
-                          icon: const Icon(Icons.call, size: 18),
-                          label: Text(context.tr('bk.call'), overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    if (b.contactPhone != null && BookingRules.chatOpen(b.status))
-                      const SizedBox(width: 8),
-                    if (BookingRules.chatOpen(b.status))
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => context.push('/p/job/${b.id}/chat'),
-                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                          label: Text(context.tr('bk.chat'), overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: 10),
-              if (b.status == 'COMPLETED' && !b.paid) ...[
-                const SizedBox(height: 10),
-                BusyButton(
-                  label: context.tr('p.paymentReceived'),
-                  icon: Icons.payments_outlined,
-                  busy: _busy,
-                  onPressed: () => _run(
-                    () async {
-                      final repo = ref.read(bookingRepositoryProvider);
-                      try {
-                        final method = await showDialog<String>(
-                          context: context,
-                          builder: (dialog) => SimpleDialog(
-                            title: Text(dialog.tr('work.paymentMethod')),
-                            children: [
-                              for (final option in ['CASH','UPI','BANK_TRANSFER','OTHER'])
-                                SimpleDialogOption(
-                                  onPressed: () => Navigator.pop(dialog, option),
-                                  child: Text(dialog.tr('work.payment.$option')),
-                                ),
-                            ],
-                          ),
-                        );
-                        if (method == null || !mounted) return;
-                        await repo.markPaid(b.id, method: method);
-                      } on ApiException catch (error) {
-                        if (!error.isConnectivityRelated) rethrow;
-                        final latest = await repo.detail(b.id).then<Booking?>(
-                          (booking) => booking,
-                          onError: (Object _) => null,
-                        );
-                        if (latest?.paid != true) rethrow;
-                      }
-                    },
-                  ),
-                ),
-              ],
-              ],
-            ),
+            body: _jobList(context, b, share, arrived, inspectionPending),
           );
         },
       ),
@@ -1325,16 +1319,64 @@ class _ShareCardState extends ConsumerState<_ShareCard> {
       : '${seconds ~/ 60} ${context.tr('trk.minutesAgo')}';
 }
 
-class _PartnerMap extends ConsumerWidget {
-  const _PartnerMap({required this.bookingId});
+class _JobInfoRow extends StatelessWidget {
+  const _JobInfoRow({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 20, color: Brand.blue),
+      const SizedBox(width: 10),
+      Expanded(child: Text(text, style: const TextStyle(fontSize: 14, color: Brand.ink))),
+    ]),
+  );
+}
+
+/// Partner's live map: own position (as the server received it), customer pin and route, with the remaining
+/// distance / ETA as a pill when the last fix is recent. The expand button opens the navigation screen.
+class _PartnerMapCard extends ConsumerWidget {
+  const _PartnerMapCard({required this.bookingId, required this.onExpand});
   final int bookingId;
+  final VoidCallback onExpand;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final v = ref.watch(trackingFeedProvider(bookingId));
-    return LiveTrackMap(
-      destination: v.snap?.destination,
-      partner: v.live,
-      route: v.route,
+    final cfg = ref.watch(trackingConfigProvider).valueOrNull ?? const TrackingConfig();
+    final showProgress = v.showProgress(DateTime.now(), cfg);
+    return Container(
+      height: 200,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Brand.line),
+      ),
+      child: Stack(children: [
+        Positioned.fill(
+          child: LiveTrackMap(
+            destination: v.snap?.destination,
+            partner: v.live,
+            route: v.route,
+            onExpand: onExpand,
+            topInset: showProgress ? 44 : 0,
+          ),
+        ),
+        if (showProgress)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: MapPill(
+              child: Text(
+                [
+                  formatRemainingDistance(v.remainingMeters!),
+                  if (isArrivingNow(v.remainingMeters, cfg)) context.tr('trk.arrivingNow')
+                  else if (v.etaMinutes != null) '${v.etaMinutes} ${context.tr('trk.min')}',
+                ].join('  •  '),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }
@@ -1519,50 +1561,65 @@ class _PartnerNavigationScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(address, style: Theme.of(context).textTheme.titleMedium),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 4,
-                        children: [
-                          Text(context.tr(switch (tracking.link) {
-                            SocketLink.connected => 'trk.liveConnection',
-                            SocketLink.connecting => 'trk.connecting',
-                            _ => 'trk.refreshingConnection',
-                          })),
-                          if (tracking.arrived) Text(context.tr('p.arrived')),
-                          if (tracking.showProgress(DateTime.now(), cfg)) ...[
-                            if (isArrivingNow(tracking.remainingMeters, cfg))
-                              Text(context.tr('trk.arrivingNow'))
-                            else if (tracking.etaMinutes != null)
-                              Text('${tracking.etaMinutes} ${context.tr('trk.min')}'),
-                            Text(formatRemainingDistance(tracking.remainingMeters!)),
-                          ],
-                        ],
-                      ),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Icon(Icons.location_on_outlined, size: 20, color: Brand.blue),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(address, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Brand.ink))),
+                      ]),
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            icon: const Icon(Icons.directions),
-                            label: Text(context.tr('trk.openMaps')),
-                            onPressed: () => _openMaps(context),
-                          ),
-                          if (phone != null)
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.call),
-                              label: Text(context.tr('bk.call')),
-                              onPressed: () => callNumber(context, phone),
-                            ),
-                          if (booking != null && BookingRules.chatOpen(booking.status))
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.chat_bubble_outline),
-                              label: Text(context.tr('bk.chat')),
-                              onPressed: () => context.push('/p/job/$bookingId/chat'),
-                            ),
-                        ],
+                      Row(children: [
+                        Expanded(
+                          child: tracking.arrived
+                              ? StatusDotLabel(label: context.tr('trk.atCustomer'), color: Brand.green)
+                              : StatusDotLabel(
+                                  label: context.tr(switch (tracking.link) {
+                                    SocketLink.connected => 'trk.liveConnection',
+                                    SocketLink.connecting => 'trk.connecting',
+                                    _ => 'trk.refreshingConnection',
+                                  }),
+                                  color: tracking.link == SocketLink.connected ? Brand.green : Brand.orange,
+                                ),
+                        ),
+                        if (!tracking.arrived && tracking.showProgress(DateTime.now(), cfg))
+                          Flexible(child: Text(
+                            [
+                              formatRemainingDistance(tracking.remainingMeters!),
+                              if (isArrivingNow(tracking.remainingMeters, cfg)) context.tr('trk.arrivingNow')
+                              else if (tracking.etaMinutes != null) '${tracking.etaMinutes} ${context.tr('trk.min')}',
+                            ].join('  •  '),
+                            style: const TextStyle(fontWeight: FontWeight.w800, color: Brand.blue),
+                            textAlign: TextAlign.end,
+                          )),
+                      ]),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.directions, size: 20),
+                        label: Text(context.tr('trk.openMaps')),
+                        onPressed: () => _openMaps(context),
                       ),
+                      if (phone != null || (booking != null && BookingRules.chatOpen(booking.status))) ...[
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          if (phone != null)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.call_outlined, size: 18),
+                                label: Text(context.tr('bk.call'), overflow: TextOverflow.ellipsis),
+                                onPressed: () => callNumber(context, phone),
+                              ),
+                            ),
+                          if (phone != null && booking != null && BookingRules.chatOpen(booking.status))
+                            const SizedBox(width: 8),
+                          if (booking != null && BookingRules.chatOpen(booking.status))
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                                label: Text(context.tr('bk.chat'), overflow: TextOverflow.ellipsis),
+                                onPressed: () => context.push('/p/job/$bookingId/chat'),
+                              ),
+                            ),
+                        ]),
+                      ],
                     ],
                   ),
                 ),

@@ -8,23 +8,27 @@ import '../../core/network/json.dart';
 import '../../core/media/feature_media.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 import 'booking_data.dart';
 
 class AdditionalWorkButton extends ConsumerWidget {
-  const AdditionalWorkButton({super.key, required this.booking, this.partner = false});
+  const AdditionalWorkButton({super.key, required this.booking, this.partner = false, this.tile = false});
   final Booking booking;
   final bool partner;
+  /// Render as a compact [ActionTile] row (booking detail action group) instead of an outlined button.
+  final bool tile;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
-    onPressed: () async {
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> open() async {
       await Navigator.of(context).push<void>(MaterialPageRoute(
         builder: (_) => _AdditionalWorkPage(booking: booking, partner: partner),
       ));
       if (context.mounted) ref.invalidate(bookingDetailProvider(booking.id));
-    },
-    child: Text(context.tr('work.bill')),
-  );
+    }
+    if (tile) return ActionTile(icon: Icons.receipt_long_outlined, label: context.tr('work.bill'), onTap: open);
+    return OutlinedButton(onPressed: open, child: Text(context.tr('work.bill')));
+  }
 }
 
 class _AdditionalWorkPage extends ConsumerStatefulWidget {

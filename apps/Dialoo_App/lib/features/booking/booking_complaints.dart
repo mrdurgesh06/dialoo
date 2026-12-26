@@ -5,21 +5,27 @@ import '../../core/media/feature_media.dart';
 import '../../core/network/json.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/detail_parts.dart';
 
 class BookingComplaintsButton extends StatelessWidget {
-  const BookingComplaintsButton({super.key, required this.bookingId});
+  const BookingComplaintsButton({super.key, required this.bookingId, this.tile = false});
   final int bookingId;
+  final bool tile;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    icon: const Icon(Icons.support_agent),
-    onPressed: () => showModalBottomSheet<void>(
+  Widget build(BuildContext context) {
+    void open() => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _ComplaintSheet(bookingId: bookingId),
-    ),
-    label: Text(context.tr('complaint.title')),
-  );
+    );
+    if (tile) return ActionTile(icon: Icons.support_agent, label: context.tr('complaint.title'), onTap: open);
+    return OutlinedButton.icon(
+      icon: const Icon(Icons.support_agent),
+      onPressed: open,
+      label: Text(context.tr('complaint.title')),
+    );
+  }
 }
 
 class _ComplaintSheet extends ConsumerStatefulWidget {
