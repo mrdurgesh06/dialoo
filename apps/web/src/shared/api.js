@@ -187,6 +187,7 @@ export const profileApi = {
   chooseAvatar: (avatarId) => saveAppearance('/profile/appearance/avatar', 'PUT', { avatarId }),
   uploadPhoto: (file) => saveAppearance('/profile/appearance/photo', 'PUT', uploadForm(file)),
   removePhoto: () => saveAppearance('/profile/appearance/photo', 'DELETE'),
+  deleteAccount: () => api('/profile/delete-account', { method: 'POST', body: { confirm: 'DELETE' } }),
 };
 
 export const authApi = {

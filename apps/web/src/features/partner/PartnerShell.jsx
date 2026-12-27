@@ -1,4 +1,5 @@
 import MobileChange from '../../shared/MobileChange.jsx';
+import DeleteAccount from '../../shared/DeleteAccount.jsx';
 import { WeeklySchedule } from '../../shared/WeeklySchedule.jsx';
 import PartnerPortfolio, { PartnerReviews } from './PartnerPortfolio.jsx';
 import React, { useEffect, useState } from 'react';
@@ -171,6 +172,7 @@ function PartnerAccount({ user, lang, setLang, onLogout, onSwitchToCustomer }) {
         {row(Repeat, t('Switch to Customer login', 'कस्टमर लॉगिन पर जाएँ'), onSwitchToCustomer)}
       </div>
       <button className="btn danger-outline block" onClick={onLogout}><LogOut size={17} aria-hidden="true" /> {t('Log out', 'लॉग आउट')}</button>
+      <DeleteAccount onDeleted={onLogout} />
     </div>
   );
 }
