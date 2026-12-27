@@ -14,6 +14,7 @@ import { Bell, NotificationList, SearchBox, useFavourites } from '../../shared/p
 import ProviderPage from '../provider/ProviderPage.jsx';
 
 import TermsPage from '../legal/TermsPage.jsx';
+import DeleteAccountPage from '../legal/DeleteAccountPage.jsx';
 import { Emergency, Profile, Projects, Rentals } from './More.jsx';
 
 import '../../styles/shell.css';
@@ -55,6 +56,7 @@ function Gate({ lang, setLang }) {
   const role = { actor: user?.actor === 'PROVIDER' ? 'PROVIDER' : 'CUSTOMER', switchToPartner: () => switchTo('provider') };
 
   if (route.path[0] === 'terms') return <TermsPage setLang={setLang} />;
+  if (route.path[0] === 'delete-account') return <DeleteAccountPage setLang={setLang} />;
   if (view === 'loading') return <div className="splash"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>;
   if (view === 'login') return <LoginPage lang={lang} setLang={setLang} onSuccess={(u) => { setUser(u); setView('app'); go(u.actor === 'PROVIDER' ? '/pro' : '/'); toast(t('Welcome to Dialoo!', 'Dialoo में आपका स्वागत है!'), 'ok'); }} onGuest={() => { sessionStorage.setItem('dialoo-guest', '1'); setView('app'); go('/'); }} />;
   if (role.actor === 'PROVIDER') return <RoleContext.Provider value={role}><PartnerShell lang={lang} setLang={setLang} user={user} onLogout={logout} onSwitchToCustomer={() => switchTo('customer')} /></RoleContext.Provider>;

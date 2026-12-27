@@ -173,6 +173,44 @@ public class PricingService {
     return matches.isEmpty()?null:matches.getFirst();
   }
 
+  /**
+   * For each service, the same policy {@link #discoveryPolicy} would return, read in one query instead of one per service.
+   * The match conditions and precedence are identical to {@link #locationPolicy}; services with no applicable policy are absent.
+   */
+  public java.util.Map<Long,LocationPolicy> discoveryPolicies(java.util.List<Long> serviceIds,ServiceAreaService.Area area,Double latitude,Double longitude) {
+    var result=new java.util.HashMap<Long,LocationPolicy>();
+    if (serviceIds.isEmpty()) return result;
+    Long cityId=area==null?null:area.cityId();
+    var args=new java.util.ArrayList<Object>();
+    args.add(cityId); args.addAll(serviceIds); args.add(longitude); args.add(longitude); args.add(latitude);
+    db.query("""
+      SELECT ranked.* FROM (
+        SELECT lp.*, ROW_NUMBER() OVER (PARTITION BY lp.service_id
+          ORDER BY FIELD(lp.scope,'AREA','CITY','DISTRICT','STATE','GLOBAL'),lp.effective_from DESC,lp.id DESC) AS policy_rank
+        FROM service_location_price_policies lp
+        LEFT JOIN cities a ON a.id=lp.anchor_city_id
+        LEFT JOIN districts ad ON ad.id=a.district_id
+        LEFT JOIN cities destination ON destination.id=?
+        LEFT JOIN districts dd ON dd.id=destination.district_id
+        WHERE lp.service_id IN (%s) AND lp.effective_from<=UTC_TIMESTAMP()
+          AND (lp.effective_until IS NULL OR lp.effective_until>UTC_TIMESTAMP())
+          AND (lp.scope='GLOBAL' OR (a.is_active=TRUE AND (
+            (lp.scope='STATE' AND ad.state_id=dd.state_id)
+            OR (lp.scope='DISTRICT' AND a.district_id=destination.district_id)
+            OR (lp.scope='CITY' AND a.id=destination.id)
+            OR (lp.scope='AREA' AND a.id=destination.id AND
+                ST_Distance_Sphere(POINT(IF(?=-180,180,COALESCE(?,0)),COALESCE(?,0)),POINT(IF(lp.center_lng=-180,180,lp.center_lng),lp.center_lat))<=lp.radius_km*1000)
+          )))
+      ) ranked WHERE ranked.policy_rank=1
+      """.formatted(String.join(",",java.util.Collections.nCopies(serviceIds.size(),"?"))),
+      (org.springframework.jdbc.core.RowCallbackHandler) row -> result.put(row.getLong("service_id"),new LocationPolicy(row.getLong("id"),cityId,
+        row.getString("scope"),row.getBigDecimal("minimum_rate"),row.getBigDecimal("recommended_rate"),row.getBigDecimal("maximum_rate"),
+        row.getBigDecimal("travel_charge"),row.getBoolean("materials_included"),row.getString("included_en"),row.getString("included_hi"),
+        row.getString("excluded_en"),row.getString("excluded_hi"),row.getString("tax_mode"),row.getBigDecimal("tax_percent"))),
+      args.toArray());
+    return result;
+  }
+
   static boolean withinLocationBounds(BigDecimal rate,LocationPolicy location) {
     return location==null || ((location.minimum()==null || rate.compareTo(location.minimum())>=0)
         && (location.maximum()==null || rate.compareTo(location.maximum())<=0));

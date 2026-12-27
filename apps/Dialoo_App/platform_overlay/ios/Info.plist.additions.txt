@@ -1,0 +1,15 @@
+Add these keys inside the top-level <dict> of ios/Runner/Info.plist:
+
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>Dialoo uses your location to find nearby service partners and set your service address.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+<string>Partners share live location with the customer while on the way to a job.</string>
+<key>UIBackgroundModes</key>
+<array><string>location</string></array>
+<key>LSApplicationQueriesSchemes</key>
+<array><string>tel</string><string>https</string></array>
+
+Google Maps key (ios/Runner/AppDelegate.swift):
+  import GoogleMaps
+  ... in application(_:didFinishLaunchingWithOptions:) before GeneratedPluginRegistrant:
+  GMSServices.provideAPIKey("YOUR_IOS_MAPS_KEY")

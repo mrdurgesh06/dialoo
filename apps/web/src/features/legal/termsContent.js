@@ -5,7 +5,7 @@ export const EFFECTIVE = '25 November 2026';
 export const CONTACT = {
   owner: 'NarayaniX',
   place: 'Sahaswan, District Budaun, Uttar Pradesh, India',
-  email: 'support@dialoo.in', // TODO: replace with your real support mailbox
+  email: 'info@narayanixconnect.in',
 };
 
 /* A section body is an array of blocks: a string = paragraph, an array of strings = bullet list. */
@@ -307,6 +307,9 @@ export const TABS = {
       ]},
       { id: 'v-changes', title: 'V12. Changes to this policy', body: [
         'We may update this policy. The version and date at the top show when it last changed, and we will notify you of significant changes in the app or by SMS.',
+      ]},
+      { id: 'v-delete', title: 'V13. Deleting your account', body: [
+        'You can delete your account at any time in the app or on the website (Profile, then Delete account), or by emailing us at the contact below. Your name, mobile number, email, saved addresses, favourites, profile photo, notifications and sessions are deleted, and a Partner listing is closed. Booking, payment, review, chat and complaint records are kept only as described in V6, no longer linked to your name or number. Full steps: dialoo-web.onrender.com/#/delete-account',
       ]},
     ],
   },

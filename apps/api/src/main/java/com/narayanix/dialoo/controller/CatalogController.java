@@ -117,8 +117,9 @@ public class CatalogController {
       if (categoryServices.isEmpty()) return List.of();
       sb.append(" JOIN (SELECT provider_id, MIN(price) AS bookable_rate FROM v_bookable_service_offers offer WHERE ");
       var predicates=new ArrayList<String>();
+      var policies=pricing.discoveryPolicies(categoryServices,area,lat,lng);
       for (long id : categoryServices) {
-        var policy=pricing.discoveryPolicy(id,area,lat,lng);
+        var policy=policies.get(id);
         String predicate="(service_id=?";
         args.add(id);
         predicates.add(predicate+locationRateCondition(policy,args)+")");

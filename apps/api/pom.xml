@@ -16,7 +16,8 @@
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-websocket</artifactId></dependency>
-  <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
+  <!-- Data access is JdbcTemplate only (no JPA entities): the JDBC starter avoids booting Hibernate. -->
+  <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
   <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-core</artifactId></dependency>
   <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-mysql</artifactId></dependency>
@@ -28,8 +29,16 @@
   <dependency><groupId>com.google.firebase</groupId><artifactId>firebase-admin</artifactId><version>9.12.0</version>
     <!-- Dialoo uses Firebase for FCM only. google-cloud-storage would otherwise put jackson-dataformat-xml on the classpath, which makes
          Spring MVC accept and produce XML. The API is JSON-only, so keep the XML data format out. -->
-    <exclusions><exclusion><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-xml</artifactId></exclusion></exclusions></dependency>
+    <exclusions><exclusion><groupId>com.fasterxml.jackson.dataformat</groupId><artifactId>jackson-dataformat-xml</artifactId></exclusion>
+      <!-- spring-jcl already provides the Commons Logging API; the old jar triggers a classpath-conflict warning at startup. -->
+      <exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
   <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
  </dependencies>
- <build><finalName>dialoo-api</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+ <build><finalName>dialoo-api</finalName><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
+  <!-- Load Mockito as a declared Java agent instead of self-attaching (JDK 21 warns that dynamic agent loading will be disallowed). -->
+  <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId>
+    <executions><execution><goals><goal>properties</goal></goals></execution></executions></plugin>
+  <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+    <configuration><argLine>-javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine></configuration></plugin>
+ </plugins></build>
 </project>

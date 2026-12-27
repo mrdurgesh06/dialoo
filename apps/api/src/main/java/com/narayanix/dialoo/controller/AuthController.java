@@ -3,6 +3,7 @@ package com.narayanix.dialoo.controller;
 import com.narayanix.dialoo.service.AuditService;
 import com.narayanix.dialoo.service.Msg91WidgetVerifier;
 import com.narayanix.dialoo.service.OtpService;
+import com.narayanix.dialoo.service.PasswordResetService;
 import com.narayanix.dialoo.service.TokenService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -23,8 +24,9 @@ public class AuthController {
  /** A login session belongs to exactly one side of Dialoo: a Consumer (CUSTOMER) or a Dialoo Partner (PROVIDER). */
  static String actorOf(String requested){ return "PROVIDER".equalsIgnoreCase(requested==null?"":requested.trim())?"PROVIDER":"CUSTOMER"; }
  private void recordTerms(String phone,Boolean accepted){ if(Boolean.TRUE.equals(accepted)) db.update("UPDATE users SET terms_version=?,terms_accepted_at=UTC_TIMESTAMP() WHERE phone=?",TERMS_VERSION,phone); }
- private final JdbcTemplate db; private final PasswordEncoder encoder; private final TokenService tokens; private final OtpService otp; private final AuditService audit; private final Msg91WidgetVerifier widget;
- public AuthController(JdbcTemplate db,PasswordEncoder encoder,TokenService tokens,OtpService otp,AuditService audit,Msg91WidgetVerifier widget){this.db=db;this.encoder=encoder;this.tokens=tokens;this.otp=otp;this.audit=audit;this.widget=widget;}
+ private final JdbcTemplate db; private final PasswordEncoder encoder; private final TokenService tokens; private final OtpService otp; private final AuditService audit; private final Msg91WidgetVerifier widget; private final PasswordResetService passwordReset;
+ public AuthController(JdbcTemplate db,PasswordEncoder encoder,TokenService tokens,OtpService otp,AuditService audit,Msg91WidgetVerifier widget,PasswordResetService passwordReset){this.db=db;this.encoder=encoder;this.tokens=tokens;this.otp=otp;this.audit=audit;this.widget=widget;this.passwordReset=passwordReset;}
+ public record WidgetPasswordReset(@NotBlank @Size(max=4000) String accessToken,@NotBlank @Size(min=8,max=72) String newPassword){}
  public record Register(@NotBlank @Size(min=2,max=120) String fullName,@NotBlank @Pattern(regexp="[0-9+ -]{10,20}") String phone,@NotBlank @Size(min=8,max=72) String password,String email){}
  public record Login(@NotBlank String phone,@NotBlank String password,String actor,Boolean acceptedTerms){}
  public record ForgotRequest(@NotBlank String mobile){}
@@ -99,12 +101,14 @@ public class AuthController {
    return out;
  }
  @PostMapping("/password/forgot/reset") public Map<String,Object> forgotReset(@Valid @RequestBody PasswordReset r){
-   String mobile=otp.verify(r.mobile(),r.otp(),"PASSWORD_RESET");
-   List<Map<String,Object>> accounts=db.queryForList("SELECT id FROM users WHERE phone IN (?,?) AND enabled=TRUE",mobile,"+91"+mobile);
-   if(accounts.isEmpty()) throw new IllegalArgumentException("Password could not be reset for this account.");
-   long userId=((Number)accounts.get(0).get("id")).longValue();
-   db.update("UPDATE users SET password_hash=? WHERE id=?",encoder.encode(r.newPassword()),userId);
-   db.update("UPDATE refresh_tokens SET revoked_at=UTC_TIMESTAMP() WHERE user_id=? AND revoked_at IS NULL",userId);
+   passwordReset.resetForVerifiedMobile(otp.verify(r.mobile(),r.otp(),"PASSWORD_RESET"),r.newPassword());
+   return Map.of("message","Password reset successfully. Please sign in again.");
+ }
+ /** Password reset after the MSG91 OTP widget verified the mobile. The number comes from MSG91's own token check, never from the client. */
+ @PostMapping("/password/forgot/widget-reset") public Map<String,Object> forgotWidgetReset(@Valid @RequestBody WidgetPasswordReset r,HttpServletRequest req){
+   if(!widget.anyEnabled()) throw new IllegalArgumentException("OTP widget is not enabled");
+   long userId=passwordReset.resetForVerifiedMobile(widget.verify(r.accessToken()),r.newPassword());
+   audit.log(userId,"AUTH_PASSWORD_RESET","USER",String.valueOf(userId),null,req.getRemoteAddr());
    return Map.of("message","Password reset successfully. Please sign in again.");
  }
 

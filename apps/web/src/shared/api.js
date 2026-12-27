@@ -187,6 +187,7 @@ export const profileApi = {
   chooseAvatar: (avatarId) => saveAppearance('/profile/appearance/avatar', 'PUT', { avatarId }),
   uploadPhoto: (file) => saveAppearance('/profile/appearance/photo', 'PUT', uploadForm(file)),
   removePhoto: () => saveAppearance('/profile/appearance/photo', 'DELETE'),
+  deleteAccount: () => api('/profile/delete-account', { method: 'POST', body: { confirm: 'DELETE' } }),
 };
 
 export const authApi = {
@@ -197,8 +198,17 @@ export const authApi = {
     if (cfg.mode === 'msg91-widget') { const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, mobile); return { message: 'OTP sent', expiresInSeconds: 300, resendInSeconds: 30 }; }
     return api('/auth/otp/request', { method: 'POST', body: { mobile }, auth: false });
   })),
-  requestPasswordReset: (mobile) => api('/auth/password/forgot/request', { method: 'POST', body: { mobile }, auth: false }),
-  resetPassword: (mobile, otp, newPassword) => api('/auth/password/forgot/reset', { method: 'POST', body: { mobile, otp, newPassword }, auth: false }),
+  // With the MSG91 widget on, the reset code is sent and checked by the same widget as login; the server re-verifies its token.
+  requestPasswordReset: async (mobile) => {
+    const cfg = await otpConfig();
+    if (cfg.mode === 'msg91-widget') { const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, mobile); return { message: 'OTP sent', expiresInSeconds: 300, resendInSeconds: 30 }; }
+    return api('/auth/password/forgot/request', { method: 'POST', body: { mobile }, auth: false });
+  },
+  resetPassword: async (mobile, otp, newPassword) => {
+    const cfg = await otpConfig();
+    if (cfg.mode === 'msg91-widget') { const { msg91Verify } = await import('./msg91.js'); const accessToken = await msg91Verify(cfg, otp); return api('/auth/password/forgot/widget-reset', { method: 'POST', body: { accessToken, newPassword }, auth: false }); }
+    return api('/auth/password/forgot/reset', { method: 'POST', body: { mobile, otp, newPassword }, auth: false });
+  },
   // `actor` is the side the person chose on the login screen: 'CUSTOMER' or 'PROVIDER' (Dialoo Partner). The server binds the whole session to it.
   verifyOtp: (mobile, otp, actor = 'CUSTOMER') => timeOtpStage('dialoo.web.otp.verify', async () => {
     const cfg = await otpConfig(); let r; const acceptedTerms = true;

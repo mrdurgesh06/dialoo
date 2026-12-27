@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug/profile builds only: allow plain HTTP to this device's loopback, used with `adb reverse tcp:8080 tcp:8080`
+     to reach a local Dialoo API. Release builds have no such file and stay HTTPS-only (usesCleartextTraffic=false). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

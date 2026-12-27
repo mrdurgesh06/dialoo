@@ -1,3 +1,4 @@
+import DeleteAccount from '../../shared/DeleteAccount.jsx';
 import MobileChange from '../../shared/MobileChange.jsx';
 import React, { useEffect, useState } from 'react';
 import ProfileAppearance from '../../shared/ProfileAppearance.jsx';
@@ -121,6 +122,7 @@ export function Profile({ user, onUserUpdated, favs, onFav, onBook, onLogout, on
       <MyAddresses />
       <section><h3>{t('Favourites', 'पसंदीदा')}</h3>{favRows.length === 0 ? <p className="muted">{t('Tap the heart on any Dialoo Partner to save them here.', 'किसी Dialoo पार्टनर पर दिल का निशान दबाएँ।')}</p> : <div className="grid">{favRows.map((p) => <ProviderCard key={p.id} p={p} compact fav onFav={onFav} onBook={onBook} />)}</div>}</section>
       <button className="btn danger-outline block" onClick={onLogout}>{t('Log out', 'लॉग आउट')}</button>
+      <DeleteAccount onDeleted={onLogout} />
     </div>
   );
 }

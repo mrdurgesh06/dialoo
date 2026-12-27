@@ -118,3 +118,15 @@ Classifications: **COMPLETE — VERIFIED LOCALLY**, **SOURCE IMPLEMENTED — VER
 | 40 | Final acceptance | EXTERNAL DEPENDENCY PENDING | NOT RELEASE READY until device, Azure, Firebase, MSG91, signing and the Admin browser pass are complete. |
 
 Totals: COMPLETE — VERIFIED LOCALLY: 14; SOURCE IMPLEMENTED — VERIFICATION PENDING: 16; EXTERNAL DEPENDENCY PENDING: 9; NOT IMPLEMENTED / OPEN: 1.
+
+## V2.3.0 release pass — changes to the 40-section review (2026-12-16/17)
+
+| # | Section | New classification | Evidence |
+| --- | --- | --- | --- |
+| 27 | Backend and API performance | COMPLETE — VERIFIED LOCALLY | Authenticated customer/partner benchmarks on 306k notifications / 20k bookings; 16-client concurrency 0 errors; N+1 check per endpoint; discovery N+1 fixed (13 → 3 statements); JPA removed. `docs/release/v2.3.0/PERFORMANCE_REPORT.md` |
+| 32 | Flutter build/APK | COMPLETE — VERIFIED LOCALLY | Signed universal, 3 ABI APKs and AAB with the new release key (owner-approved); `apksigner`/`jarsigner` verified; installed and launched on Vivo V2205 |
+| 33 | Performance targets | PARTIALLY MET | API targets met; Android start-up measured (cold median 545 ms, warm 184 ms to first frame); local API start 21–31 s misses the 15 s target on this PC; OTP delivery not measured |
+| 35 | Physical-device acceptance | EXTERNAL DEPENDENCY PENDING | Vivo: install/launch/start-up/memory/no crash. Customer/partner flows not run: USB link dropped; Samsung never connected |
+| 40 | Final acceptance | NOT RELEASE READY | Pushed to `release/v2.3.0`; production deploy blocked on DB backup/rehearsal; device and external-service acceptance pending |
+
+Updated totals: COMPLETE — VERIFIED LOCALLY: 16; SOURCE IMPLEMENTED — VERIFICATION PENDING: 16; EXTERNAL DEPENDENCY PENDING: 6; PARTIALLY MET: 1; NOT RELEASE READY: 1; NOT IMPLEMENTED / OPEN: 0.

@@ -235,3 +235,14 @@ Set-Location "G:\Narayanix\Dialoo_App"
 flutter build appbundle --release --dart-define=API_BASE_URL=https://dialoo.onrender.com/api/v1
 flutter build apk --release --split-per-abi --dart-define=API_BASE_URL=https://dialoo.onrender.com/api/v1
 ```
+
+## V2.3.0 release pass (2026-12-16/17) — supersedes the sections above
+
+Full reports: `docs/release/v2.3.0/` (also delivered with the artifacts in `G:\Narayanix\Releases\Dialoo_V2.3.0`).
+Classification: **RELEASE CANDIDATE — NOT RELEASE READY**. Pushed to `release/v2.3.0`; `main`/production untouched
+because a push to `main` auto-deploys and migrates production without a verified backup. Signed APK/AAB built and
+verified with the new release key. Device acceptance incomplete (USB link unstable; Samsung not connected).
+
+Canonical Flutter source: **`apps/Dialoo_App`** in this repository. `G:\Narayanix\Dialoo_App` was the working copy it was
+imported from; make further Flutter changes in the repository copy (keep `android/key.properties`, `android/local.properties`
+and `android/app/google-services.json` local, they are git-ignored).
