@@ -15,22 +15,35 @@ jobs:
     runs-on: ubuntu-latest
     name: Build and Deploy Job
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
           submodules: true
           lfs: false
       - name: Build And Deploy
         id: builddeploy
         uses: Azure/static-web-apps-deploy@v1
+        # Build-time settings: VITE_* values are baked into the JavaScript, SEO_* drive seo/build.mjs (see apps/web/AZURE_STATIC_WEB_APPS.md).
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://dialoo.onrender.com/api/v1' }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          VITE_GOOGLE_MAP_ID: ${{ vars.VITE_GOOGLE_MAP_ID }}
+          # Set the repository variable SEO_ENV=production once dialoo.in points here. Pull-request previews are never indexable.
+          SEO_ENV: ${{ vars.SEO_ENV || 'staging' }}
+          SEO_SITE_URL: ${{ vars.SEO_SITE_URL || 'https://dialoo.in' }}
+          SEO_EXCLUDE_PROVIDER_IDS: ${{ vars.SEO_EXCLUDE_PROVIDER_IDS }}
+          SEO_GOOGLE_SITE_VERIFICATION: ${{ vars.SEO_GOOGLE_SITE_VERIFICATION }}
+          SEO_BING_SITE_VERIFICATION: ${{ vars.SEO_BING_SITE_VERIFICATION }}
+          SEO_GA4_ID: ${{ vars.SEO_GA4_ID }}
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_ORANGE_RIVER_0AF801C00 }}
           repo_token: ${{ secrets.GITHUB_TOKEN }} # Used for Github integrations (i.e. PR comments)
           action: "upload"
           ###### Repository/Build Configurations - These values can be configured to match your app requirements. ######
           # For more information regarding Static Web App workflow configurations, please visit: https://aka.ms/swaworkflowconfig
-          app_location: "./apps" # App source code path
+          app_location: "apps/web" # App source code path
           api_location: "" # Api source code path - optional
-          output_location: "build" # Built app content directory - optional
+          output_location: "dist" # Built app content directory, relative to app_location
           ###### End of Repository/Build Configurations ######
 
   close_pull_request_job:

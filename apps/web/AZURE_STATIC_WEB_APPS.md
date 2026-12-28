@@ -27,42 +27,28 @@ What `staticwebapp.config.json` does:
    - Output location: `dist`
 5. Create. Azure commits a workflow file to the repository (`.github/workflows/azure-static-web-apps-<name>.yml`) and adds a deployment-token secret (`AZURE_STATIC_WEB_APPS_API_TOKEN_…`) to the GitHub repo. Every push to `main` then builds and deploys; every pull request gets its own preview site.
 
-## 2. Build settings (edit the workflow Azure created)
+## 2. Build settings (already in the workflow)
 
-`VITE_*` values are baked into the JavaScript at **build time**. Build time happens inside the GitHub Action, so these values must be set in the workflow's `env:`. The "Environment variables" page of the Static Web App in the portal does **not** reach the build.
+The Static Web App is `orange-river-0af801c00`, and its workflow is `.github/workflows/azure-static-web-apps-orange-river-0af801c00.yml`. It builds `apps/web` and deploys `apps/web/dist`.
 
-1. In GitHub → repository → **Settings → Secrets and variables → Actions**, add the secret `VITE_GOOGLE_MAPS_API_KEY` (the restricted browser key). Optionally add `SEO_GOOGLE_SITE_VERIFICATION`, `SEO_BING_SITE_VERIFICATION`, `SEO_GA4_ID` and `INDEXNOW_KEY`.
-2. In the workflow file, add an `env:` block to the `Azure/static-web-apps-deploy` step (the one with `action: "upload"`):
+`VITE_*` values are baked into the JavaScript at **build time**, inside the GitHub Action, so they are set in the `env:` of the deploy step. The "Environment variables" page of the Static Web App in the portal does **not** reach the build. The workflow reads the values from GitHub → repository → **Settings → Secrets and variables → Actions**:
 
-```yaml
-      - name: Build And Deploy
-        id: builddeploy
-        uses: Azure/static-web-apps-deploy@v1
-        env:
-          VITE_API_BASE_URL: https://dialoo.onrender.com/api/v1
-          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
-          VITE_GOOGLE_MAP_ID: <map id, if used>
-          # indexable only for the live site; pull-request previews stay noindex
-          SEO_ENV: ${{ github.event_name == 'push' && 'production' || 'preview' }}
-          SEO_SITE_URL: https://dialoo.in
-          SEO_EXCLUDE_PROVIDER_IDS: ""        # for example "1,4" to hide test partners
-          # SEO_GOOGLE_SITE_VERIFICATION: ${{ secrets.SEO_GOOGLE_SITE_VERIFICATION }}
-          # SEO_GA4_ID: ${{ secrets.SEO_GA4_ID }}
-          # INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
-        with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_... }}   # keep what Azure generated
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          action: "upload"
-          app_location: "apps/web"
-          api_location: ""
-          output_location: "dist"
-```
+| Name | Kind | Needed | Value |
+|---|---|---|---|
+| `VITE_GOOGLE_MAPS_API_KEY` | secret | yes, for maps | the restricted browser key |
+| `VITE_GOOGLE_MAP_ID` | variable | if a map id is used | map id |
+| `VITE_API_BASE_URL` | variable | no | defaults to `https://dialoo.onrender.com/api/v1` |
+| `SEO_ENV` | variable | when going live | defaults to `staging` (noindex). Set `production` once dialoo.in points to Azure |
+| `SEO_SITE_URL` | variable | no | defaults to `https://dialoo.in` |
+| `SEO_EXCLUDE_PROVIDER_IDS` | variable | optional | for example `1,4` to hide test partners |
+| `SEO_GOOGLE_SITE_VERIFICATION`, `SEO_BING_SITE_VERIFICATION`, `SEO_GA4_ID` | variables | optional | see `SEO_IMPLEMENTATION.md` |
+| `INDEXNOW_KEY` | secret | optional | IndexNow key |
+
+After adding or changing one, re-run the workflow (Actions → Azure Static Web Apps CI/CD → Re-run all jobs) or push a commit.
 
 The build runs `npm install` and `npm run build` (`vite build && node seo/build.mjs`) with Node from `package.json` (`engines: >=20`). During the build, `seo/build.mjs` reads the public catalogue from `VITE_API_BASE_URL`, using read-only GET requests. It retries when the free Render API is waking up.
 
-**Preview safety:** even if `SEO_ENV=production` reaches a pull-request build, `seo/config.mjs` sees `GITHUB_EVENT_NAME=pull_request` and builds it as non-indexable (noindex, `Disallow: /`, no sitemap).
-
-**Note on the push rule:** the workflow file lives in `.github/`, outside `apps/web`. Azure commits it itself; the `env:` edit above is done by you on GitHub (or by Claude once you allow it).
+**Preview safety:** pull-request builds are never indexable, even with `SEO_ENV=production`. `seo/config.mjs` sees `GITHUB_EVENT_NAME=pull_request` and builds them noindex, with `Disallow: /` and no sitemap.
 
 ## 3. Things outside Azure that must know the new address
 
