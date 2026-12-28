@@ -8,7 +8,9 @@ const match = (value, pattern) => (value && pattern.test(value) ? value : '');
 
 export function loadConfig(env = process.env) {
   const site = String(env.SEO_SITE_URL || 'https://dialoo.in').replace(/\/+$/, '');
-  const seoEnv = String(env.SEO_ENV || 'development').toLowerCase();
+  const requested = String(env.SEO_ENV || 'development').toLowerCase();
+  // Pull-request builds (for example Azure Static Web Apps preview sites) are never indexable, whatever SEO_ENV says.
+  const seoEnv = requested === 'production' && env.GITHUB_EVENT_NAME === 'pull_request' ? 'preview' : requested;
   return {
     site,
     host: new URL(site).host,

@@ -138,6 +138,9 @@ export async function build({ env = process.env, dist = path.join(root, 'dist'),
     ...pages.filter((p) => p.indexable).map((p) => ({ path: p.path, group: p.group, alternates: p.alternates,
       lastmod: /(privacy-policy|terms|partner-terms|cancellation-refund-policy)\/$/.test(p.path) ? legalLastmod : null }))];
   if (entries.length) for (const [name, xml] of Object.entries(sitemaps(cfg, entries))) fs.writeFileSync(path.join(dist, name), xml);
+  // Azure Static Web Apps reads its routing config from the root of the built output.
+  const swaConfig = path.join(root, 'staticwebapp.config.json');
+  if (fs.existsSync(swaConfig)) fs.copyFileSync(swaConfig, path.join(dist, 'staticwebapp.config.json'));
   if (cfg.indexNowKey) fs.writeFileSync(path.join(dist, `${cfg.indexNowKey}.txt`), cfg.indexNowKey);
 
   const summary = { env: cfg.env, indexable: cfg.indexable, site: cfg.site, source, pages: pages.length, sitemapUrls: entries.length,

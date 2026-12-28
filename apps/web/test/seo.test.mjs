@@ -135,7 +135,7 @@ test('the build writes pages, patches the app shell and keeps working without ca
   assert.match(shell, /<link rel="canonical" href="https:\/\/dialoo\.in\/"\/>/);
   assert.match(shell, /<div id="root"><!--seo:root--><div class="sp">[\s\S]*<h1>/);
   assert.equal((shell.match(/<title>/g) || []).length, 1);
-  for (const f of ['robots.txt', 'llms.txt', 'sitemap.xml', '404.html', 'about/index.html', 'hi/index.html', 'privacy-policy/index.html']) assert.ok(fs.existsSync(path.join(dist, f)), f);
+  for (const f of ['robots.txt', 'llms.txt', 'sitemap.xml', '404.html', 'staticwebapp.config.json', 'about/index.html', 'hi/index.html', 'privacy-policy/index.html']) assert.ok(fs.existsSync(path.join(dist, f)), f);
   assert.match(fs.readFileSync(path.join(dist, '404.html'), 'utf8'), /noindex/);
   fs.rmSync(dist, { recursive: true, force: true });
 });
@@ -157,4 +157,24 @@ test('the app shell marks non-home paths noindex, fixes missing trailing slashes
   const hi = run('https://dialoo.in/?lang=hi#/browse');
   assert.equal(hi.store['dialoo-lang'], 'hi');
   assert.equal(hi.href, 'https://dialoo.in/#/browse');
+});
+
+test('pull-request builds are never indexable, even with SEO_ENV=production', () => {
+  const cfg = loadConfig({ SEO_ENV: 'production', GITHUB_EVENT_NAME: 'pull_request' });
+  assert.equal(cfg.indexable, false);
+  assert.equal(cfg.env, 'preview');
+  assert.equal(loadConfig({ SEO_ENV: 'production', GITHUB_EVENT_NAME: 'push' }).indexable, true);
+});
+
+test('Azure Static Web Apps config: real 404s, /admin served by the app, valid keys only', () => {
+  const swa = JSON.parse(fs.readFileSync(path.join(here, '..', 'staticwebapp.config.json'), 'utf8'));
+  const allowed = ['$schema', 'routes', 'navigationFallback', 'responseOverrides', 'globalHeaders', 'mimeTypes', 'trailingSlash', 'platform', 'networking', 'forwardingGateway', 'auth'];
+  assert.deepEqual(Object.keys(swa).filter((k) => !allowed.includes(k)), []);
+  // no catch-all fallback: unknown paths must return 404, not the app shell (soft 404)
+  assert.equal(swa.navigationFallback, undefined);
+  assert.deepEqual(swa.responseOverrides['404'], { rewrite: '/404.html', statusCode: 404 });
+  const rewrites = Object.fromEntries(swa.routes.filter((r) => r.rewrite).map((r) => [r.route, r.rewrite]));
+  assert.deepEqual(rewrites, { '/admin': '/index.html', '/admin/*': '/index.html' });
+  assert.equal(swa.trailingSlash, 'auto');
+  assert.equal(swa.globalHeaders['X-Frame-Options'], 'DENY');
 });
