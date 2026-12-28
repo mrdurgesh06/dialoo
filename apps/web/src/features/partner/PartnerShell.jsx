@@ -4,12 +4,14 @@ import { WeeklySchedule } from '../../shared/WeeklySchedule.jsx';
 import PartnerPortfolio, { PartnerReviews } from './PartnerPortfolio.jsx';
 import React, { useEffect, useState } from 'react';
 import ProfileAppearance from '../../shared/ProfileAppearance.jsx';
-import { ChevronRight, ChevronsLeft, ChevronsRight, FileText, HardHat, Languages, LogOut, Repeat, ShieldCheck, UserRound, Handshake, BadgeCheck } from 'lucide-react';
+import { BellRing, ChevronRight, FileText, HardHat, Languages, LogOut, Repeat, ShieldCheck, UserRound, Handshake, BadgeCheck } from 'lucide-react';
 import { providerApi } from '../../shared/api.js';
 import { go, useRoute } from '../../shared/router.js';
-import { OfflineBanner, Sheet, useToast } from '../../shared/ui.jsx';
+import { OfflineBanner, Sheet, useT, useToast } from '../../shared/ui.jsx';
 import { Bell, NotificationList, ProviderAvatar } from '../../shared/parts.jsx';
 import ProviderDashboard, { BecomeProvider } from '../provider/ProviderDashboard.jsx';
+import TopNav from '../../shared/TopNav.jsx';
+import { publishAvailability, usePartnerAvailability } from '../../shared/partnerAvailability.js';
 import { getPosition } from '../../shared/native.js';
 import { geoApi } from '../../shared/api.js';
 import '../../styles/shell.css';
@@ -19,8 +21,6 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
   const t = (en, hi) => (lang === 'hi' && hi ? hi : en);
   const toast = useToast(); const route = useRoute(); const [p0] = route.path;
   const [bell, setBell] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => { try { const v = localStorage.getItem('dialoo-sidebar'); if (v === '1' || v === '0') return v === '1'; } catch { /* ignore */ } return window.innerWidth < 1100; });
-  const toggleSidebar = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem('dialoo-sidebar', n ? '1' : '0'); } catch { /* ignore */ } return n; });
 
   // Partner side only has /pro (dashboard), /become-provider (apply), /profile and /notifications. Anything else goes to the dashboard.
   const allowed = ['pro', 'become-provider', 'profile', 'notifications'];
@@ -43,45 +43,80 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
   else if (p0 === 'notifications') page = <><h1 className="page-title">{t('Notifications', 'सूचनाएँ')}</h1><NotificationList onNavigate={(n) => { if (n.entity_type === 'BOOKING' || n.entity_type === 'PROVIDER') go('/pro'); }} /></>;
   else page = <ProviderDashboard user={user} onNeedLogin={onLogout} />;
 
-  const items = [['/pro', HardHat, t('Dashboard', 'डैशबोर्ड'), p0 === 'pro' || p0 === 'become-provider'], ['/profile', UserRound, t('Account', 'अकाउंट'), p0 === 'profile']];
+  const items = [
+    { to: '/pro', icon: HardHat, label: t('Dashboard', 'डैशबोर्ड'), on: p0 === 'pro' || p0 === 'become-provider' },
+    { to: '/notifications', icon: BellRing, label: t('Notifications', 'सूचनाएँ'), on: p0 === 'notifications' },
+    { to: '/profile', icon: UserRound, label: t('Account', 'अकाउंट'), on: p0 === 'profile' },
+  ];
   const initials = (user?.full_name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'P';
+  // Secondary partner items (were the sidebar promo and account rows) live in the profile menu.
+  const menu = [
+    { to: '/profile', icon: UserRound, label: t('My account', 'मेरा अकाउंट'), on: p0 === 'profile' },
+    { to: '/pro', icon: HardHat, label: t('Partner dashboard', 'पार्टनर डैशबोर्ड'), on: p0 === 'pro' },
+    { sep: true },
+    { key: 'partner-terms', to: '/terms?tab=partner', icon: BadgeCheck, label: t('Partner Terms', 'पार्टनर शर्तें'), note: t('Free during launch. Any future fee starts only after 30 days\' notice.', 'लॉन्च के दौरान फ़्री। भविष्य की कोई भी फ़ीस 30 दिन की सूचना के बाद ही शुरू होगी।') },
+    { key: 'terms', to: '/terms', icon: FileText, label: t('Terms of Use', 'उपयोग की शर्तें') },
+    { key: 'privacy', to: '/terms?tab=privacy', icon: ShieldCheck, label: t('Privacy Policy', 'गोपनीयता नीति') },
+    { key: 'lang', icon: Languages, label: lang === 'en' ? 'हिन्दी में बदलें' : 'Switch to English', onClick: () => setLang(lang === 'en' ? 'hi' : 'en') },
+    { key: 'switch', icon: Repeat, label: t('Switch to Customer login', 'कस्टमर लॉगिन पर जाएँ'), onClick: onSwitchToCustomer },
+    { sep: true },
+    { key: 'logout', icon: LogOut, label: t('Log out', 'लॉग आउट'), onClick: onLogout, danger: true },
+  ];
 
   return (
-    <div className={`shell app-shell partner-shell ${collapsed ? 'collapsed' : ''}`}>
+    <div className="shell app-shell partner-shell">
       <OfflineBanner />
-      <header className="topbar">
-        <button className="brand" onClick={() => go('/pro')} aria-label={t('Dialoo Partner home', 'Dialoo पार्टनर होम')}><img src="/dialoo-logo-wide.webp" alt="Dialoo" /></button>
-        <button className="icon-btn side-toggle" onClick={toggleSidebar} aria-label={collapsed ? t('Expand sidebar', 'साइडबार खोलें') : t('Collapse sidebar', 'साइडबार छोटा करें')} aria-expanded={!collapsed}>{collapsed ? <ChevronsRight size={19} aria-hidden="true" /> : <ChevronsLeft size={19} aria-hidden="true" />}</button>
-        <span className="role-pill"><Handshake size={16} aria-hidden="true" />{t('Dialoo Partner', 'Dialoo पार्टनर')}</span>
-        <div className="top-actions">
+      <TopNav
+        homeTo="/pro" homeLabel={t('Dialoo Partner home', 'Dialoo पार्टनर होम')} navLabel={t('Partner navigation', 'पार्टनर नेविगेशन')}
+        brandTag={<span className="role-pill"><Handshake size={15} aria-hidden="true" /><span>{t('Partner', 'पार्टनर')}</span></span>}
+        items={items}
+        actions={<>
+          <AvailabilitySwitch />
           <button className="icon-btn lang" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label={t('Change language', 'भाषा बदलें')}><Languages size={17} aria-hidden="true" /><span>{lang === 'en' ? 'हि' : 'EN'}</span></button>
           <Bell signedIn onOpen={() => setBell(true)} />
-          <button className="avatar-btn" onClick={() => go('/profile')} aria-label={t('My account', 'मेरा अकाउंट')} title={user?.full_name}>{initials}</button>
-        </div>
-      </header>
-      <aside className="sidenav">
-        <button className="side-brand" onClick={() => go('/pro')} aria-label={t('Dialoo Partner home', 'Dialoo पार्टनर होम')}><img className="logo-wide" src="/dialoo-logo-wide.webp" alt="Dialoo" /><img className="logo-mark" src="/dialoo-mark.webp" alt="" /></button>
-        <nav className="side-nav" aria-label={t('Partner navigation', 'पार्टनर नेविगेशन')}>
-          {items.map(([to, Icon, label, on]) => <button key={to} className={`side-item ${on ? 'on' : ''}`} data-tip={label} aria-current={on ? 'page' : undefined} onClick={() => go(to)}><Icon size={20} strokeWidth={on ? 2.3 : 2} aria-hidden="true" /><span className="lbl">{label}</span></button>)}
-        </nav>
-        <div className="side-promo">
-          <b>{t('Free for Partners', 'पार्टनर के लिए फ़्री')}</b>
-          <p>{t('Free during launch. Any future fee starts only after 30 days\' notice.', 'लॉन्च के दौरान फ़्री। भविष्य की कोई भी फ़ीस 30 दिन की सूचना के बाद ही शुरू होगी।')}</p>
-          <button className="promo-btn" onClick={() => go('/terms?tab=partner')}>{t('Partner Terms', 'पार्टनर शर्तें')}<ChevronRight size={15} aria-hidden="true" /></button>
-        </div>
-      </aside>
+        </>}
+        menu={menu}
+        menuHeader={{ title: user?.full_name, subtitle: user?.phone }}
+        menuLabel={t('My account', 'मेरा अकाउंट')}
+        menuTrigger={<span className="avatar-btn" aria-hidden="true">{initials}</span>}
+        bottomItems={items}
+      />
       <main className={`content ${p0 === 'profile' || p0 === 'become-provider' ? 'narrow' : 'wide'}`}>
         {(p0 === 'pro' || !p0) && <div className="free-strip" role="note"><BadgeCheck size={18} aria-hidden="true" /><span>{t('Dialoo is free for Partners right now. Paid plans may start later, with at least 30 days\' notice.', 'अभी Dialoo पार्टनर के लिए फ़्री है। पेड प्लान बाद में आ सकते हैं, कम से कम 30 दिन की सूचना के साथ।')} <a href="#/terms?tab=partner">{t('Read Partner Terms', 'पार्टनर शर्तें पढ़ें')}</a></span></div>}
         {page}
       </main>
-      <nav className="bottomnav" aria-label={t('Partner navigation', 'पार्टनर नेविगेशन')}>
-        {items.map(([to, Icon, label, on]) => <button key={to} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={() => go(to)}><Icon size={20} strokeWidth={on ? 2.4 : 2} aria-hidden="true" /><span>{label}</span></button>)}
-      </nav>
       <Sheet open={bell} onClose={() => setBell(false)} title={t('Notifications', 'सूचनाएँ')}><NotificationList onNavigate={() => { setBell(false); go('/pro'); }} /></Sheet>
     </div>
   );
 }
 
+
+/** Online / Offline switch in the Partner navbar. Hidden until the server says this partner can take requests (approved). */
+function AvailabilitySwitch() {
+  const t = useT(); const toast = useToast();
+  const value = usePartnerAvailability(); const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let off = false;
+    providerApi.summary().then((s) => { if (!off) publishAvailability(!!s.available_now); }).catch(() => {});
+    return () => { off = true; };
+  }, []);
+  if (value === null) return null;
+  const toggle = async () => {
+    if (busy) return;
+    const next = !value; setBusy(true);
+    try {
+      await providerApi.setAvailability(next);
+      publishAvailability(next, true);
+      toast(next ? t('You are online', 'आप ऑनलाइन हैं') : t('You are offline', 'आप ऑफलाइन हैं'), 'ok');
+    } catch (error) { toast(error.message, 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <button type="button" role="switch" aria-checked={value} disabled={busy} className={`avail ${value ? 'on' : ''}`} onClick={toggle}
+      aria-label={t('Availability for new requests', 'नई रिक्वेस्ट के लिए उपलब्धता')} title={value ? t('You are online. Tap to go offline.', 'आप ऑनलाइन हैं। ऑफ़लाइन होने के लिए टैप करें।') : t('You are offline. Tap to go online.', 'आप ऑफ़लाइन हैं। ऑनलाइन होने के लिए टैप करें।')}>
+      <i className="avail-track" aria-hidden="true"><i /></i><span>{value ? t('Online', 'ऑनलाइन') : t('Offline', 'ऑफलाइन')}</span>
+    </button>
+  );
+}
 function PartnerAccount({ user, lang, setLang, onLogout, onSwitchToCustomer }) {
   const t = (en, hi) => (lang === 'hi' && hi ? hi : en);
   const [profile, setProfile] = useState(null);

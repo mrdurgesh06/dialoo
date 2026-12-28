@@ -15,7 +15,7 @@ export default function Bookings({ onRebook }) {
   if (!rows) return err ? <p className="error" role="alert">{err}</p> : <Spinner />;
   const list = rows.filter((b) => (tab === 'active' ? ACTIVE.includes(b.status) : !ACTIVE.includes(b.status)));
   return (
-    <div>
+    <div className="bookings-page">
       <h1 className="page-title">{t('My bookings', 'मेरी बुकिंग')}</h1>
       <div className="seg"><button className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>{t('Active', 'चालू')} ({rows.filter((b) => ACTIVE.includes(b.status)).length})</button><button className={tab === 'past' ? 'on' : ''} onClick={() => setTab('past')}>{t('Past', 'पुरानी')}</button></div>
       {err && <p className="error" role="alert">{err}</p>}

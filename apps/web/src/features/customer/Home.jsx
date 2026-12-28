@@ -10,15 +10,28 @@ import { useLocation } from '../../shared/location/locationContext.js';
 import { ServiceabilityNotice } from '../../shared/location/LocationSelector.jsx';
 import './home.css';
 
-/** Horizontal scroller: swipe on touch, arrow buttons on desktop. */
-function Rail({ children }) {
-  const t = useT(); const ref = useRef(null);
+/** Horizontal carousel: swipe on touch, arrow buttons on desktop (shown only when there is more to scroll). No visible scrollbar. */
+function Rail({ children, className = 'rail', railRef, label }) {
+  const t = useT(); const own = useRef(null); const ref = railRef || own;
+  const [edges, setEdges] = useState({ prev: false, next: false });
+  useEffect(() => {
+    const el = ref.current; if (!el) return undefined;
+    const update = () => {
+      const prev = el.scrollLeft > 4; const next = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setEdges((e) => (e.prev === prev && e.next === next ? e : { prev, next }));
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(el); window.addEventListener('resize', update);
+    return () => { el.removeEventListener('scroll', update); observer?.disconnect(); window.removeEventListener('resize', update); };
+  }, [ref, children]);
   const scroll = (dir) => { const el = ref.current; if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' }); };
   return (
     <div className="rail-wrap">
-      <button className="rail-btn prev" aria-label={t('Scroll left', 'बाएँ स्क्रॉल करें')} onClick={() => scroll(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-      <div className="rail" ref={ref}>{children}</div>
-      <button className="rail-btn next" aria-label={t('Scroll right', 'दाएँ स्क्रॉल करें')} onClick={() => scroll(1)}><ChevronRight size={18} aria-hidden="true" /></button>
+      {edges.prev && <button className="rail-btn prev" aria-label={t('Scroll left', 'बाएँ स्क्रॉल करें')} onClick={() => scroll(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>}
+      <div className={className} ref={ref} aria-label={label}>{children}</div>
+      {edges.next && <button className="rail-btn next" aria-label={t('Scroll right', 'दाएँ स्क्रॉल करें')} onClick={() => scroll(1)}><ChevronRight size={18} aria-hidden="true" /></button>}
     </div>
   );
 }
@@ -148,7 +161,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
     <div className="home">
       <ServiceabilityNotice />
       {banners.length > 0 && (
-        <div className="quick-grid" ref={bannerRail} aria-label={t('Offers', 'ऑफ़र')}>
+        <Rail className="quick-grid" railRef={bannerRail} label={t('Offers', 'ऑफ़र')}>
           {banners.map((banner) => {
             const settings = banner.presentation;
             const image = banner.desktop_image_url || banner.mobile_image_url || banner.offline_artwork;
@@ -174,7 +187,7 @@ export default function Home({ city, user, favs, onFav, onBook, flags, userPos }
               </Component>
             );
           })}
-        </div>
+        </Rail>
       )}
 
       {/* D. services */}

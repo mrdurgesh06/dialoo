@@ -9,6 +9,7 @@ import { Empty, Sheet, Spinner, StatusBadge, dateTime, loc, money, timeAgo, useT
 import { ChatSheet } from '../customer/Tracking.jsx';
 import { useShareLocation, usePartnerPresence } from '../../shared/useShareLocation.js';
 import { getPosition } from '../../shared/native.js';
+import { onAvailabilityChanged, publishAvailability } from '../../shared/partnerAvailability.js';
 import ServicePricing from './ServicePricing.jsx';
 import JourneyPanel from './JourneyPanel.jsx';
 import JobSteps from './JobSteps.jsx';
@@ -62,11 +63,13 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
   const [startFor, setStartFor] = useState(null); const [doneFor, setDoneFor] = useState(null); const [rejectFor, setRejectFor] = useState(null); const [chatFor, setChatFor] = useState(null);
 
   const load = async () => {
-    try { const m = await providerApi.me(); setMe(m); if (m.status === 'APPROVED') { const [s, b] = await Promise.all([providerApi.summary(), providerApi.bookings()]); setSum(s); setRows(b); } }
+    try { const m = await providerApi.me(); setMe(m); if (m.status === 'APPROVED') { const [s, b] = await Promise.all([providerApi.summary(), providerApi.bookings()]); setSum(s); setRows(b); publishAvailability(!!s.available_now); } }
     catch { setMe(null); }
   };
   useEffect(() => { if (user) { load(); catalogApi.plans().then(setPlans); providerApi.subscription().then(setSub).catch(() => {}); } }, [user]); // eslint-disable-line
   usePolling(load, 8000, [user], !!user && me?.status === 'APPROVED');
+  // The navbar switch changed availability: refresh so the dashboard switch and nearby presence follow.
+  useEffect(() => onAvailabilityChanged(() => load()), []); // eslint-disable-line
   const [arrivedIds, setArrivedIds] = useState([]); const [epoch, setEpoch] = useState(0);
   const journeyIds = me?.status === 'APPROVED' ? rows.filter((r) => r.status === 'ON_THE_WAY' && !arrivedIds.includes(r.id)).map((r) => r.id) : [];
   const sharing = useShareLocation(journeyIds, epoch);
@@ -124,7 +127,7 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
         </dl>
       </section>}
       <div className="seg"><button className={tab === 'new' ? 'on' : ''} onClick={() => setTab('new')}>{t('New', 'नई')} ({groups.new.length})</button><button className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>{t('Active', 'चालू')} ({groups.active.length})</button><button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>{t('History', 'इतिहास')}</button></div>
-      {list.length === 0 ? <Empty icon={<Inbox size={26} aria-hidden="true" />} title={tab === 'new' ? t('No new requests', 'कोई नई रिक्वेस्ट नहीं') : t('Nothing here', 'यहाँ कुछ नहीं')} text={tab === 'new' && !sum?.available_now ? t('Go online to receive bookings.', 'बुकिंग पाने के लिए ऑनलाइन हों।') : ''} /> : list.map((r) => (
+      {list.length === 0 ? <Empty icon={<Inbox size={26} aria-hidden="true" />} title={tab === 'new' ? t('No new requests', 'कोई नई रिक्वेस्ट नहीं') : t('Nothing here', 'यहाँ कुछ नहीं')} text={tab === 'new' && !sum?.available_now ? t('Go online to receive bookings.', 'बुकिंग पाने के लिए ऑनलाइन हों।') : ''} /> : <div className="job-grid">{list.map((r) => (
         <article key={r.id} className={`job ${r.urgency === 'URGENT' && r.status === 'REQUESTED' ? 'urgent' : ''}`}>
           <div className="row between"><b>#{r.booking_code}</b><StatusBadge status={r.status} /></div>
           <h3>{r.category_icon} {r.service_name ? loc(t, r, 'service_name') : loc(t, r, 'category')} · {money(r.total_amount)}</h3>
@@ -153,7 +156,7 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
             {!['REJECTED', 'EXPIRED', 'CANCELLED'].includes(r.status) && <button className="btn ghost sm" aria-label={t('Chat', 'चैट')} onClick={() => setChatFor(r.id)}><MessageCircle size={16} aria-hidden="true" /></button>}
           </div>
         </article>
-      ))}
+      ))}</div>}
 
       <section className="card"><h3>{t('Your plan', 'आपका प्लान')}</h3>
         <p>{sub?.plan ? <><b>{loc(t, sub, 'plan')}</b> · {t(SUB_STATUS[sub.status]?.[0] || sub.status, SUB_STATUS[sub.status]?.[1] || sub.status)}{sub.current_period_end ? ` · ${t('till', 'तक')} ${new Date(sub.current_period_end).toLocaleDateString('en-IN')}` : ''}</> : t('No plan yet', 'कोई प्लान नहीं')}</p>
