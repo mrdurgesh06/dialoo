@@ -18,13 +18,23 @@ public class ProviderController {
   public record Apply(@NotBlank @Size(max = 160) String businessName, @NotNull Long categoryId, @Size(max = 1000) String description,
       @NotBlank @Size(max = 500) String address, @NotBlank @Size(max = 100) String city, @NotNull @DecimalMin("0.0") BigDecimal priceFrom,
       @Min(0) @Max(70) int yearsExperience, List<Long> serviceIds, Boolean emergencyAvailable, @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude,
-      @Size(max = 10) List<Long> categoryIds) {
+      @Size(max = 10) List<Long> categoryIds, @Valid @Size(max = 80) List<OfferDraft> offers,
+      @DecimalMin("0.5") @DecimalMax("100") BigDecimal serviceRadiusKm) {
     /** Older clients send one categoryId; newer ones may add more categories. categoryId is always the primary one. */
     public Apply(String businessName, Long categoryId, String description, String address, String city, BigDecimal priceFrom, int yearsExperience,
         List<Long> serviceIds, Boolean emergencyAvailable, Double latitude, Double longitude) {
-      this(businessName, categoryId, description, address, city, priceFrom, yearsExperience, serviceIds, emergencyAvailable, latitude, longitude, null);
+      this(businessName, categoryId, description, address, city, priceFrom, yearsExperience, serviceIds, emergencyAvailable, latitude, longitude, null, null, null);
+    }
+    public Apply(String businessName, Long categoryId, String description, String address, String city, BigDecimal priceFrom, int yearsExperience,
+        List<Long> serviceIds, Boolean emergencyAvailable, Double latitude, Double longitude, List<Long> categoryIds) {
+      this(businessName, categoryId, description, address, city, priceFrom, yearsExperience, serviceIds, emergencyAvailable, latitude, longitude, categoryIds, null, null);
     }
   }
+  /** The partner's own terms for one selected service, set in the onboarding wizard. Checked like a later price update. */
+  public record OfferDraft(@NotNull Long serviceId, @NotNull @DecimalMin("0.0") @Digits(integer = 8, fraction = 2) BigDecimal price, Boolean enabled,
+      @Pattern(regexp = "FIXED|STARTING_FROM|PER_HOUR|PER_UNIT|INSPECTION|CUSTOM_QUOTE") String pricingModel,
+      @DecimalMin("0.0") @Digits(integer = 8, fraction = 2) BigDecimal visitCharge, @Min(5) @Max(10080) Integer durationMinutes, Boolean materialsIncluded,
+      @Size(max = 500) String notes, @Min(0) @Max(70) Integer experienceYears) {}
   public record ProfileUpdate(@Size(max = 1000) String description, @DecimalMin("0.0") BigDecimal priceFrom, @Size(max = 500) String address, Boolean emergencyAvailable, @Min(0) @Max(7) Integer avatarIndex,
       @Size(min = 2, max = 160) String businessName, @Min(0) @Max(80) Integer yearsExperience,
       @DecimalMin("0.5") @DecimalMax("100") BigDecimal serviceRadiusKm, @Size(max = 300) String businessHours) {}
@@ -33,7 +43,8 @@ public class ProviderController {
   private final JdbcTemplate db; private final CurrentUser me; private final Sql sql; private final NotificationService notify; private final com.narayanix.dialoo.tracking.TrackingSessionService tracking;
   public ProviderController(JdbcTemplate db, CurrentUser me, Sql sql, NotificationService notify, com.narayanix.dialoo.tracking.TrackingSessionService tracking) { this.db = db; this.me = me; this.sql = sql; this.notify = notify; this.tracking = tracking; }
 
-  @PostMapping("/providers/apply") public Map<String, Object> apply(@Valid @RequestBody Apply r, Authentication a) {
+  @PostMapping("/providers/apply") @org.springframework.transaction.annotation.Transactional
+  public Map<String, Object> apply(@Valid @RequestBody Apply r, Authentication a) {
     long uid = me.id(a);
     if (!db.queryForList("SELECT id FROM providers WHERE user_id=?", Long.class, uid).isEmpty()) throw new IllegalArgumentException("Provider application already exists");
     if (db.queryForList("SELECT id FROM categories WHERE id=? AND active=TRUE", Long.class, r.categoryId()).isEmpty()) throw new IllegalArgumentException("Choose a valid category");
@@ -56,12 +67,36 @@ public class ProviderController {
         "CASE s.pricing_type WHEN 'HOURLY' THEN 'PER_HOUR' WHEN 'UNIT_BASED' THEN 'PER_UNIT' WHEN 'INSPECTION_QUOTE' THEN 'INSPECTION' ELSE 'FIXED' END," +
         "IF(s.requires_qualification,'PENDING','NOT_REQUIRED') FROM services s WHERE s.id=? AND s.is_active=TRUE AND s.category_id IN (" + inCategories + ")", args.toArray());
     }
+    if (r.offers() != null) for (OfferDraft o : r.offers()) applyOffer(pid, o);
+    if (r.serviceRadiusKm() != null) db.update("UPDATE providers SET service_radius_km=? WHERE id=?", r.serviceRadiusKm(), pid);
+    db.update("DELETE FROM partner_onboarding_progress WHERE user_id=?", uid);
     db.update("UPDATE users SET role=IF(role='CUSTOMER','PROVIDER',role) WHERE id=?", uid);
     db.update("INSERT INTO provider_verifications(provider_id,verification_type,status) VALUES(?,'IDENTITY','PENDING')", pid);
     Map<String, Object> u = me.row(uid);
     notify.toUser(uid, "PROVIDER_APPLIED", "Application received", "Your provider application is under review. We will notify you after approval.", "PROVIDER", pid, "PROVIDER", "NORMAL");
     notify.toStaff("PROVIDER_APPLIED", "New provider application", r.businessName().trim() + " (" + u.get("full_name") + ", " + u.get("phone") + ") applied. Please review.", "PROVIDER", pid, "HIGH");
     return Map.of("message", "Provider application submitted for review", "status", "PENDING", "providerId", pid, "publicId", publicId);
+  }
+
+  /** Applies wizard pricing to a service the application just added; services outside the chosen categories were never added. */
+  private void applyOffer(long pid, OfferDraft o) {
+    var rows = db.queryForList("""
+      SELECT s.pricing_type,s.min_partner_price,s.max_partner_price FROM provider_services ps JOIN services s ON s.id=ps.service_id
+      WHERE ps.provider_id=? AND ps.service_id=?
+      """, pid, o.serviceId());
+    if (rows.isEmpty()) return;
+    var s = rows.getFirst();
+    boolean enabled = o.enabled() == null || o.enabled();
+    var d = com.narayanix.dialoo.service.PartnerOffers.validate((String) s.get("pricing_type"), null, o.price(), enabled,
+        new com.narayanix.dialoo.service.PartnerOffers.Details(o.pricingModel(), o.visitCharge(), o.durationMinutes(), o.materialsIncluded(), o.notes(), o.experienceYears(), true));
+    BigDecimal min = (BigDecimal) s.get("min_partner_price"), max = (BigDecimal) s.get("max_partner_price");
+    if (enabled && ((min != null && o.price().compareTo(min) < 0) || (max != null && o.price().compareTo(max) > 0))) {
+      throw new IllegalArgumentException("A service price is outside the allowed range. You can request an exception after approval.");
+    }
+    db.update("""
+      UPDATE provider_services SET price=?,offer_enabled=?,pricing_model=?,visit_charge=COALESCE(?,0),duration_minutes=?,materials_included=?,
+        notes=NULLIF(?,''),experience_years=? WHERE provider_id=? AND service_id=?
+      """, o.price(), enabled, d.pricingModel(), d.visitCharge(), d.durationMinutes(), d.materialsIncluded(), d.notes(), d.experienceYears(), pid, o.serviceId());
   }
 
   @GetMapping("/provider/me") public Map<String, Object> mine(Authentication a) {

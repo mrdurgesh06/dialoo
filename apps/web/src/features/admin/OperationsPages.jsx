@@ -1,4 +1,5 @@
 import PartnerTaxEligibility from './PartnerTaxEligibility.jsx';
+import { PartnerOfferingsSheet } from './PartnerOfferingsPages.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ProviderAvatar } from '../../shared/parts.jsx';
 import BookingPhotoGallery from '../../shared/BookingPhotoGallery.jsx';
@@ -110,6 +111,7 @@ function BookingDetail({ id, onClose, can, onChanged }) {
 /* ------------------------------------------------ Providers ------------------------------------------------ */
 export function ProvidersPage({ can }) {
   const toast = useToast(); const [status, setStatus] = useState('PENDING'); const [q, setQ] = useState(''); const [page, setPage] = useState(0); const [data, setData] = useState(null); const [act, setAct] = useState(null); const [note, setNote] = useState('');
+  const [offerings, setOfferings] = useState(null);
   const load = () => adminApi.providers({ status, q, page, size: 20 }).then(setData).catch((e) => toast(e.message, 'err'));
   useEffect(() => { setData(null); load(); }, [status, page]); // eslint-disable-line
   usePolling(load, 20000, [status, page, q]);
@@ -125,6 +127,7 @@ export function ProvidersPage({ can }) {
             <p className="muted">{p.category} · {p.city} · {p.years_experience || 0} yrs · from {money(p.price_from)}</p>
             <p>{p.full_name} · <a href={`tel:${p.phone}`}>{p.phone}</a></p><p className="muted small">{p.address}</p>{p.description && <p className="small">“{p.description}”</p>}
             <p className="muted small">ID {p.public_id} · <Star size={12} fill="currentColor" aria-hidden="true" style={{ verticalAlign: '-1px' }} /> {Number(p.average_rating).toFixed(1)} ({p.review_count}) · {p.completed_jobs_count} jobs · applied {timeAgo(p.created_at)}</p>
+            <button className="adm-btn ghost sm" onClick={() => setOfferings(p)}>Services & categories</button>
             {can('SETTINGS_MANAGE') && <PartnerTaxEligibility providerId={p.id} />}
             {can('PROVIDER_APPROVE') && <div className="row gap wrap">
               {p.status !== 'APPROVED' && <button className="adm-btn sm" onClick={() => setAct({ p, to: 'APPROVED' })}>Approve</button>}
@@ -132,6 +135,7 @@ export function ProvidersPage({ can }) {
               {p.status === 'APPROVED' && <button className="adm-btn danger-o sm" onClick={() => setAct({ p, to: 'SUSPENDED' })}>Suspend</button>}</div>}
           </article>))}</div>)}
       {data && <Pager page={page} setPage={setPage} total={data.total} size={20} />}
+      <PartnerOfferingsSheet provider={offerings} can={can} onClose={() => setOfferings(null)} />
       <Sheet open={!!act} onClose={() => setAct(null)} title={act ? `${act.to.toLowerCase()} — ${act.p.business_name}` : ''}>
         <textarea rows="3" placeholder={act?.to === 'APPROVED' ? 'Optional note' : 'Reason (shown to the provider)'} value={note} onChange={(e) => setNote(e.target.value)} />
         <button className={`adm-btn ${act?.to === 'APPROVED' ? '' : 'danger'}`} disabled={act?.to !== 'APPROVED' && note.trim().length < 3} onClick={decide}>Confirm {act?.to.toLowerCase()}</button>

@@ -13,45 +13,7 @@ import { onAvailabilityChanged, publishAvailability } from '../../shared/partner
 import ServicePricing from './ServicePricing.jsx';
 import JourneyPanel from './JourneyPanel.jsx';
 import JobSteps from './JobSteps.jsx';
-import { Ban, Banknote, CalendarClock, CarFront, CircleCheck, HardHat, Hourglass, Inbox, LockKeyhole, MapPin, MessageCircle, PartyPopper, Phone, Play, Star, Zap } from 'lucide-react';
-
-export function BecomeProvider({ user, onNeedLogin, onLocate }) {
-  const t = useT(); const toast = useToast();
-  const [cats, setCats] = useState([]); const [cities, setCities] = useState([]); const [services, setServices] = useState([]); const [done, setDone] = useState(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const [f, setF] = useState({ businessName: '', categoryId: '', city: '', address: '', priceFrom: '', yearsExperience: '', description: '', emergencyAvailable: false, serviceIds: [], latitude: null, longitude: null });
-  const [locBusy, setLocBusy] = useState(false);
-  const here = async () => { setLocBusy(true); try { const r = await onLocate(); setF((x) => ({ ...x, address: r?.place?.address && !x.address ? r.place.address : x.address, latitude: r?.pos?.lat ?? null, longitude: r?.pos?.lng ?? null })); toast(t('Shop location saved', 'दुकान की लोकेशन सेव हुई'), 'ok'); } catch { /* toast shown */ } finally { setLocBusy(false); } };
-  useEffect(() => { catalogApi.categories().then(setCats); catalogApi.cities().then((c) => { setCities(c); if (c[0]) setF((x) => ({ ...x, city: x.city || c[0].name })); }); }, []);
-  useEffect(() => { const c = cats.find((x) => String(x.id) === String(f.categoryId)); if (c) catalogApi.services(c.slug).then(setServices).catch(() => setServices([])); else setServices([]); setF((x) => ({ ...x, serviceIds: [] })); }, [f.categoryId]); // eslint-disable-line
-  if (!user) return <Empty icon={<HardHat size={26} aria-hidden="true" />} title={t('Sign in to become a Dialoo Partner', 'Dialoo पार्टनर बनने के लिए साइन इन करें')} action={<button className="btn primary" onClick={onNeedLogin}>{t('Sign in', 'साइन इन')}</button>} />;
-  if (done) return <Empty icon={<PartyPopper size={26} aria-hidden="true" />} title={t('Application submitted', 'आवेदन जमा हुआ')} text={`${t('Your Dialoo ID', 'आपका Dialoo ID')}: ${done.publicId}. ${t('We will notify you once the team approves your profile.', 'टीम के अप्रूव करते ही आपको सूचना मिलेगी।')}`} action={<button className="btn primary" onClick={() => go('/pro')}>{t('Open Dialoo Partner dashboard', 'Dialoo पार्टनर डैशबोर्ड')}</button>} />;
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
-  const submit = async (e) => {
-    e.preventDefault(); setErr('');
-    if (!f.categoryId) return setErr(t('Choose your main service category.', 'मुख्य सर्विस श्रेणी चुनें।'));
-    setBusy(true);
-    try { const r = await providerApi.apply({ ...f, categoryId: Number(f.categoryId), priceFrom: Number(f.priceFrom), yearsExperience: Number(f.yearsExperience || 0) }); setDone(r); toast(t('Application submitted', 'आवेदन जमा हुआ'), 'ok'); }
-    catch (er) { setErr(er.message); } finally { setBusy(false); }
-  };
-  return (
-    <form className="card form-card" onSubmit={submit}>
-      <h1 className="page-title">{t('Become a Dialoo Partner', 'Dialoo पार्टनर बनें')}</h1>
-      <p className="muted">{t('Get discovered by consumers nearby. Profiles are reviewed before going live.', 'पास के कंज़्यूमरों तक पहुँचें। प्रोफाइल लाइव होने से पहले जाँची जाती है।')}</p>
-      <div className="field"><label>{t('Business / your name', 'दुकान / आपका नाम')}</label><input required minLength={3} value={f.businessName} onChange={set('businessName')} placeholder="Ramesh Electrical Works" /></div>
-      <div className="two"><div className="field"><label>{t('Category', 'श्रेणी')}</label><select required value={f.categoryId} onChange={set('categoryId')}><option value="">{t('Select…', 'चुनें…')}</option>{cats.map((c) => <option key={c.id} value={c.id}>{loc(t, c)}</option>)}</select></div>
-        <div className="field"><label>{t('City', 'शहर')}</label><select required value={f.city} onChange={set('city')}>{cities.map((c) => <option key={c.id}>{c.name}</option>)}</select></div></div>
-      {services.length > 0 && <div className="field"><label>{t('Services you offer', 'आप कौन सी सर्विस देते हैं')}</label><div className="chip-row">{services.map((s) => <button type="button" key={s.id} className={`chip ${f.serviceIds.includes(s.id) ? 'on' : ''}`} onClick={() => setF({ ...f, serviceIds: f.serviceIds.includes(s.id) ? f.serviceIds.filter((x) => x !== s.id) : [...f.serviceIds, s.id] })}>{loc(t, s)}</button>)}</div></div>}
-      <div className="field"><label>{t('Shop / work address', 'दुकान / काम का पता')}</label><input required minLength={5} value={f.address} onChange={set('address')} />
-        <button type="button" className="chip locate-chip" disabled={locBusy} onClick={here}><MapPin size={15} aria-hidden="true" /> {f.latitude ? t('Location saved (tap to update)', 'लोकेशन सेव (अपडेट के लिए टैप)') : t('Use my current location (helps consumers find you)', 'मेरी मौजूदा लोकेशन (कंज़्यूमर आपको आसानी से ढूँढेंगे)')}</button></div>
-      <div className="two"><div className="field"><label>{t('Starting price (₹)', 'शुरुआती कीमत (₹)')}</label><input required type="number" min="0" value={f.priceFrom} onChange={set('priceFrom')} /></div>
-        <div className="field"><label>{t('Experience (years)', 'अनुभव (साल)')}</label><input type="number" min="0" max="70" value={f.yearsExperience} onChange={set('yearsExperience')} /></div></div>
-      <div className="field"><label>{t('About your work', 'अपने काम के बारे में')}</label><textarea rows="3" maxLength={1000} value={f.description} onChange={set('description')} /></div>
-      <label className="check"><input type="checkbox" checked={f.emergencyAvailable} onChange={set('emergencyAvailable')} /> {t('I can take emergency calls', 'मैं इमरजेंसी कॉल ले सकता हूँ')}</label>
-      {err && <p className="error" role="alert">{err}</p>}
-      <button className="btn primary block" disabled={busy}>{busy ? t('Submitting…', 'जमा हो रहा है…') : t('Submit for review', 'रिव्यू के लिए भेजें')}</button>
-    </form>
-  );
-}
+import { Ban, Banknote, CalendarClock, CarFront, CircleCheck, HardHat, Hourglass, Inbox, LockKeyhole, MessageCircle, Phone, Play, Star, Zap } from 'lucide-react';
 
 const SUB_STATUS = { TRIAL: ['Trial', 'ट्रायल'], ACTIVE: ['Active', 'सक्रिय'], PAST_DUE: ['Payment due', 'भुगतान बाकी'], CANCELLED: ['Cancelled', 'रद्द'], EXPIRED: ['Expired', 'समाप्त'] };
 const TERMINAL_PHOTO_STATUSES = new Set(['REJECTED', 'CANCELLED', 'EXPIRED']);
@@ -79,7 +41,10 @@ export default function ProviderDashboard({ user, onNeedLogin }) {
   if (!user) return <Empty icon={<LockKeyhole size={26} aria-hidden="true" />} title={t('Sign in to open your dashboard', 'डैशबोर्ड के लिए साइन इन करें')} action={<button className="btn primary" onClick={onNeedLogin}>{t('Sign in', 'साइन इन')}</button>} />;
   if (me === undefined) return <Spinner />;
   if (me === null) return <Empty icon={<HardHat size={26} aria-hidden="true" />} title={t('You are not a Dialoo Partner yet', 'आप अभी Dialoo पार्टनर नहीं हैं')} action={<button className="btn primary" onClick={() => go('/become-provider')}>{t('Become a Dialoo Partner', 'Dialoo पार्टनर बनें')}</button>} />;
-  if (me.status !== 'APPROVED') return <Empty icon={me.status === 'PENDING' ? <Hourglass size={26} aria-hidden="true" /> : <Ban size={26} aria-hidden="true" />} title={me.status === 'PENDING' ? t('Your profile is under review', 'आपकी प्रोफाइल रिव्यू में है') : `${t('Profile status', 'प्रोफाइल स्थिति')}: ${me.status}`} text={me.status === 'PENDING' ? t('You will get a notification once the Dialoo team approves you.', 'Dialoo टीम के अप्रूव करते ही सूचना मिलेगी।') : t('Please contact Dialoo support.', 'कृपया Dialoo सपोर्ट से संपर्क करें।')} />;
+  if (me.status !== 'APPROVED') return <>
+    <Empty icon={me.status === 'PENDING' ? <Hourglass size={26} aria-hidden="true" /> : <Ban size={26} aria-hidden="true" />} title={me.status === 'PENDING' ? t('Your profile is under review', 'आपकी प्रोफाइल रिव्यू में है') : `${t('Profile status', 'प्रोफाइल स्थिति')}: ${me.status}`} text={me.status === 'PENDING' ? t('You will get a notification once the Dialoo team approves you. Meanwhile you can review your services and prices.', 'Dialoo टीम के अप्रूव करते ही सूचना मिलेगी। तब तक आप अपनी सेवाएँ और कीमतें देख सकते हैं।') : t('Please contact Dialoo support.', 'कृपया Dialoo सपोर्ट से संपर्क करें।')} />
+    {me.status === 'PENDING' && <ServicePricing />}
+  </>;
 
   const act = async (fn, okMsg) => { try { await fn(); toast(okMsg, 'ok'); load(); } catch (e) { toast(e.message, 'err'); } };
   const setStatus = (id, body, msg) => act(() => customerApi.setStatus(id, body), msg);

@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/stomp.test.mjs test/address.test.mjs test/locationStore.test.mjs test/placesAndBooking.test.mjs test/otpRequests.test.mjs test/publicCatalogCache.test.mjs test/publicArtworkWorker.test.mjs test/publicBannerCache.test.mjs test/flutterLocalizationContract.test.mjs test/functionalLifecycle.test.mjs test/hindiText.test.mjs test/seo.test.mjs",
+    "test": "node --test test/stomp.test.mjs test/address.test.mjs test/locationStore.test.mjs test/placesAndBooking.test.mjs test/otpRequests.test.mjs test/publicCatalogCache.test.mjs test/publicArtworkWorker.test.mjs test/publicBannerCache.test.mjs test/flutterLocalizationContract.test.mjs test/functionalLifecycle.test.mjs test/hindiText.test.mjs test/seo.test.mjs test/partnerOnboarding.test.mjs",
     "test:ui": "node test/ui/run.mjs",
     "dev": "vite --host 127.0.0.1",
     "dev:lan": "vite --host 0.0.0.0",

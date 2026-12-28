@@ -6,7 +6,7 @@ This update ships in phases. Each phase is tested on its own and committed separ
 |---|---|---|
 | 1 | Verified registration, OTP purposes, OTP login for registered numbers only, password reset, completing legacy accounts, new auth screens | **Done** (Part A below) |
 | 2 | Partners in many categories and services, partner pricing models per service, migrating single-category partners | **Done** (Part B below) |
-| 3 | Partner onboarding wizard, the "My Services & Pricing" module, partner discovery and comparison in booking, Admin catalogue and partner-offering modules | Planned |
+| 3 | Partner onboarding wizard, the "My Services & Pricing" module, partner discovery and comparison in booking, Admin catalogue and partner-offering modules | **Done** (Part C below) |
 | 4 | Updating the Flutter app (`G:\Narayanix\Dialoo_App`, kept local) to the new flows | Planned |
 
 ---
@@ -254,7 +254,7 @@ Rules the server enforces:
 
 ## B6. Known limits and follow-ups
 
-- Admin review of partner qualifications, of LEGACY_OFFER categories and of new categories is part of the Admin modules in phase 3. Today, a category a partner adds is active immediately; services flagged `requires_qualification` stay unbookable until an Admin marks the qualification VERIFIED.
+- Admin review of partner qualifications, of LEGACY_OFFER categories and of new categories: done in phase 3 (Part C). Today, a category a partner adds is active immediately; services flagged `requires_qualification` stay unbookable until an Admin marks the qualification VERIFIED.
 - If an Admin turns on `requires_qualification` for a service later, existing offers for it stop being bookable until verified.
 
 ## B7. Test results (phase 2)
@@ -268,3 +268,67 @@ Rules the server enforces:
 | Web | Not affected in this phase (API only). The phase 3 UI will use the new endpoints. |
 
 Deployment: deploy the API. Flyway applies V57 on start (additive). Take a database backup beforehand, as for any release.
+
+---
+
+# Part C: Phase 3, onboarding, My Services & Pricing, comparison and Admin modules
+
+## C1. Partner onboarding wizard (web)
+
+`#/become-provider` (`features/partner/PartnerOnboarding.jsx`, rules in `onboardingRules.js`). Steps 1–2 (account and registration OTP) are the Phase 1 sign-up; the wizard covers the rest:
+
+| Step | What the partner does | Checked before Next |
+|---|---|---|
+| 3 Business details | Name, total experience, about | Name of at least 3 letters |
+| 4 Categories | Searchable multi-select (up to 10), mark the main category | At least one |
+| 5 Services | Admin catalogue services of the chosen categories, grouped and searchable, "Select all" per category | At least one |
+| 6 Pricing | Per service: pricing model allowed by the service's billing type, price, visit charge, duration, experience, materials, notes, accept bookings | Price inside the Admin min/max, model allowed |
+| 7 Location & hours | City, travel radius (0.5–100 km), address, current location, weekly hours, emergency | City and address, opening before closing |
+| 8 Verification | Mobile verified, KYC note, qualification declaration if needed, Partner Terms | Terms accepted |
+| 9 Review & submit | Summary with edit links | All steps valid |
+| 10 Dashboard | Dialoo ID and "Under review" status | — |
+
+Save and resume: every Next saves the draft (`PUT /provider/onboarding`), so the partner comes back to the same step after logging in on any device. Submitting sends one `POST /providers/apply` with categories, offers, radius and the schedule; the server re-checks every price and deletes the draft.
+
+## C2. API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /provider/onboarding` | `{provider, step, data, updated_at}`. Once an application exists, the draft is hidden and `provider` carries the status. |
+| `PUT /provider/onboarding` | Saves `{step 3..10, data}`; data must be a JSON object up to 32 KB. Refused after applying. |
+| `DELETE /provider/onboarding` | Discards the draft. |
+| `GET /provider/catalog?categoryIds=` | Active catalogue services of those categories with price bounds and allowed pricing models. |
+| `POST /providers/apply` | Now also takes `offers[]` (up to 80) and `serviceRadiusKm`. Transactional: one out-of-range price rejects the whole application. |
+| `GET /admin/providers/{id}/offerings` | A partner's categories and offerings (out of range, bookable, category active). `PROVIDER_VIEW`. |
+| `PATCH /admin/providers/{id}/categories/{categoryId}` | Pause or activate a category (not the main one). Audited, partner notified. `PROVIDER_APPROVE`. |
+| `PATCH /admin/providers/{id}/offerings/{serviceId}` | Verify or reject a qualification (rejection needs a reason), pause or resume an offer. Records the reviewer, bumps the offer version, audited, partner notified. `PROVIDER_APPROVE`. |
+| `GET /admin/pricing-monitor?categoryId=` | Per service: offers, enabled, bookable, min/avg/max partner price, out of range, pending qualifications. |
+| `GET /admin/partner-offerings?filter=` | Review queue: `PENDING_QUALIFICATION`, `OUT_OF_RANGE`, `NOT_BOOKABLE`; paged. |
+| `POST/PUT /admin/services` | Accept `requiresQualification`. |
+| `GET /provider/service-pricing` | `bookable` is now true only for an APPROVED partner; adds `provider_status`. |
+
+Migration V58 (rollback U58): `partner_onboarding_progress` table; `provider_services.qualification_reviewed_by/at`.
+
+## C3. Web screens
+
+- **My services & pricing** (partner dashboard, also shown while the application is under review): Active, Inactive and "Add from catalogue" tabs, search, category filter, status pills (Bookable, Paused, Needs qualification, Live after approval), an editor sheet per service, remove, "My categories", and the existing price-exception request.
+- **Compare partners** (customer Browse with a service picked): one row per partner with rating, verified mark, ETA, distance, experience, availability, price and model ("from ₹199"), materials and visit charge, Profile and Book. Sorting and filters are unchanged.
+- **Partner profile**: each service shows its pricing model, visit charge, materials and notes.
+- **Admin**: "Partner pricing" page (monitor plus review queue); "Services & categories" sheet on each partner in Providers; "Requires qualification" in the service editor.
+
+## C4. Test results (phase 3)
+
+| Suite | Result |
+|---|---|
+| `PartnerMarketplaceMySqlTest` (6 tests, 2 new) | Pass. New: draft saved, resumed, refused after applying and cleared on submit with partner pricing; Admin verifying and rejecting qualifications, pausing offers and categories, the pricing monitor and the review queue. |
+| `LocalizedErrorAdviceTest` | Pass (9 new Hindi error messages) |
+| `MigrationUpgradeMySqlTest` | Pass on V58 (fresh install and upgrades) |
+| API, full `mvn test` | **175/175 pass, 0 skipped**, BUILD SUCCESS |
+| Web `npm test` | 78/78 pass (5 new onboarding rule tests) |
+| Web `npm run test:ui` | 88/88 pass |
+| Web build | `vite build` OK |
+| Browser, local API and MySQL | Signed up a partner with OTP, walked steps 3–9 (validation messages, reload resumes at the saved step), submitted; checked categories, prices, pricing models, visit charge, radius and weekly hours in the database and that the draft was deleted. My services showed the offers as "Live after approval" and added a catalogue service. After approval, the customer comparison listed two partners with price, model, visit charge, materials, ETA and experience. |
+
+Not checked in a browser: the Admin screens (the local admin login needs MFA); they are covered by the API test above and the web build.
+
+Deployment: deploy API and web together. Flyway applies V58 on start (additive). Take a database backup first.

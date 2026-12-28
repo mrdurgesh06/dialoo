@@ -39,6 +39,9 @@ class PartnerMarketplaceMySqlTest {
   private static ServicePricingController offers;
   private static PartnerCategoryController categories;
   private static PricingService pricing;
+  private static PartnerOnboardingController onboarding;
+  private static AdminPartnerOfferingsController admin;
+  private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
   @BeforeAll
   static void wire() {
@@ -52,6 +55,8 @@ class PartnerMarketplaceMySqlTest {
     offers = new ServicePricingController(db, me, mock(PermissionService.class), audit, mock(NotificationService.class));
     categories = new PartnerCategoryController(db, me, audit);
     pricing = new PricingService(db, null);
+    onboarding = new PartnerOnboardingController(db, me);
+    admin = new AdminPartnerOfferingsController(db, me, mock(PermissionService.class), audit, mock(NotificationService.class));
     when(me.id(any())).thenAnswer(call -> Long.parseLong(((Authentication) call.getArgument(0)).getName()));
     when(me.row(anyLong())).thenReturn(Map.of("full_name", "Fixture Partner", "phone", "9000000000"));
   }
@@ -191,6 +196,94 @@ class PartnerMarketplaceMySqlTest {
     var listed = categories.list(actor(uid));
     assertEquals(2, listed.stream().filter(r -> Boolean.TRUE.equals(r.get("selected")) || Integer.valueOf(1).equals(r.get("selected"))
         || Long.valueOf(1).equals(r.get("selected"))).count());
+  }
+
+  private static jakarta.servlet.http.HttpServletRequest req() {
+    var r = mock(jakarta.servlet.http.HttpServletRequest.class);
+    when(r.getRemoteAddr()).thenReturn("127.0.0.1");
+    return r;
+  }
+
+  @Test
+  void onboardingDraftIsSavedResumedAndClearedOnSubmitWithPartnerPricing() throws Exception {
+    long cleaning = category();
+    long deepClean = service(cleaning, "FIXED_PRICE", "300", false);
+    db.update("UPDATE services SET min_partner_price=100, max_partner_price=900 WHERE id=?", deepClean);
+    long uid = user();
+    assertNull(onboarding.progress(actor(uid)).get("step"));
+    onboarding.save(new PartnerOnboardingController.Draft(6, JSON.readTree("{\"businessName\":\"Ramesh\",\"categoryIds\":[" + cleaning + "]}")), actor(uid));
+    var resumed = onboarding.progress(actor(uid));
+    assertEquals(6, ((Number) resumed.get("step")).intValue());
+    assertEquals("Ramesh", ((com.fasterxml.jackson.databind.JsonNode) resumed.get("data")).get("businessName").asText());
+    assertThrows(IllegalArgumentException.class, () -> onboarding.save(new PartnerOnboardingController.Draft(6, JSON.readTree("[1]")), actor(uid)));
+    var catalog = onboarding.catalog(List.of(cleaning));
+    assertEquals(List.of("FIXED", "STARTING_FROM"), catalog.getFirst().get("allowed_pricing_models"));
+
+    var outside = new ProviderController.OfferDraft(deepClean, new BigDecimal("50"), true, "FIXED", null, null, null, null, null);
+    var tooLow = new ProviderController.Apply("Ramesh Works", cleaning, null, "Main road", "Fixture city", new BigDecimal("0"), 2,
+        List.of(deepClean), false, null, null, null, List.of(outside), null);
+    assertThrows(IllegalArgumentException.class, () -> providers.apply(tooLow, actor(uid)));
+    db.update("DELETE FROM provider_categories WHERE provider_id IN (SELECT id FROM providers WHERE user_id=?)", uid); // direct calls have no transaction proxy
+    db.update("DELETE FROM provider_services WHERE provider_id IN (SELECT id FROM providers WHERE user_id=?)", uid);
+    db.update("DELETE FROM providers WHERE user_id=?", uid);
+
+    var offer = new ProviderController.OfferDraft(deepClean, new BigDecimal("450"), true, "STARTING_FROM", new BigDecimal("40"), 120, true, "Kitchen + 2 rooms", 7);
+    var apply = new ProviderController.Apply("Ramesh Works", cleaning, null, "Main road", "Fixture city", new BigDecimal("0"), 2,
+        List.of(deepClean), false, null, null, null, List.of(offer), new BigDecimal("12.5"));
+    long provider = ((Number) providers.apply(apply, actor(uid)).get("providerId")).longValue();
+    var row = db.queryForMap("SELECT price,pricing_model,visit_charge,duration_minutes,experience_years,offer_enabled FROM provider_services WHERE provider_id=?", provider);
+    assertEquals(0, new BigDecimal("450").compareTo((BigDecimal) row.get("price")));
+    assertEquals("STARTING_FROM", row.get("pricing_model"));
+    assertEquals(0, new BigDecimal("40").compareTo((BigDecimal) row.get("visit_charge")));
+    assertEquals(7, ((Number) row.get("experience_years")).intValue());
+    assertEquals(0, new BigDecimal("12.5").compareTo(db.queryForObject("SELECT service_radius_km FROM providers WHERE id=?", BigDecimal.class, provider)));
+    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM partner_onboarding_progress WHERE user_id=?", Integer.class, uid), "the draft is cleared on submit");
+    assertNotNull(onboarding.progress(actor(uid)).get("provider"));
+    assertThrows(IllegalArgumentException.class, () -> onboarding.save(new PartnerOnboardingController.Draft(4, JSON.readTree("{}")), actor(uid)));
+  }
+
+  @Test
+  void adminVerifiesQualificationsPausesOffersAndCategoriesAndMonitorsPrices() {
+    long electrical = category(), gas = category();
+    long fanFix = service(electrical, "FIXED_PRICE", "200", false);
+    long gasLine = service(gas, "INSPECTION_QUOTE", "150", true);
+    db.update("UPDATE services SET min_partner_price=100, max_partner_price=300 WHERE id=?", fanFix);
+    long uid = user();
+    long provider = apply(uid, electrical, List.of(gas), List.of(fanFix, gasLine));
+    offers.storeOffer(gasLine, new ServicePricingController.Offer(new BigDecimal("150"), true), actor(uid));
+    assertFalse(bookable(provider, gasLine));
+    long adminUser = user();
+
+    var queue = admin.partnerOfferings(gasLine, null, "PENDING_QUALIFICATION", 0, 25, actor(adminUser));
+    assertEquals(1, ((Number) queue.get("total")).intValue());
+    assertThrows(IllegalArgumentException.class, () -> admin.reviewOffer(provider, gasLine, new AdminPartnerOfferingsController.OfferReview("REJECTED", null, null), actor(adminUser), req()),
+        "a rejection needs a reason");
+    var verified = admin.reviewOffer(provider, gasLine, new AdminPartnerOfferingsController.OfferReview("VERIFIED", null, null), actor(adminUser), req());
+    assertEquals(Boolean.TRUE, verified.get("bookable"));
+    assertEquals(adminUser, db.queryForObject("SELECT qualification_reviewed_by FROM provider_services WHERE provider_id=? AND service_id=?", Long.class, provider, gasLine));
+
+    long before = version(provider, fanFix);
+    admin.reviewOffer(provider, fanFix, new AdminPartnerOfferingsController.OfferReview(null, "Customer complaints", false), actor(adminUser), req());
+    assertFalse(bookable(provider, fanFix));
+    assertTrue(version(provider, fanFix) > before, "pausing expires quotes made before it");
+    assertEquals(0, new BigDecimal("200").compareTo(db.queryForObject("SELECT price FROM provider_services WHERE provider_id=? AND service_id=?", BigDecimal.class, provider, fanFix)), "the Admin never changes the partner's price");
+    admin.reviewOffer(provider, fanFix, new AdminPartnerOfferingsController.OfferReview(null, null, true), actor(adminUser), req());
+    assertTrue(bookable(provider, fanFix));
+
+    assertThrows(IllegalArgumentException.class, () -> admin.categoryStatus(provider, electrical, new AdminPartnerOfferingsController.CategoryStatus("INACTIVE", null), actor(adminUser), req()),
+        "the main category cannot be paused");
+    admin.categoryStatus(provider, gas, new AdminPartnerOfferingsController.CategoryStatus("INACTIVE", "Licence expired"), actor(adminUser), req());
+    assertFalse(bookable(provider, gasLine));
+    var sheet = admin.offerings(provider, actor(adminUser));
+    assertEquals(2, ((List<?>) sheet.get("categories")).size());
+    assertEquals(2, ((List<?>) sheet.get("offerings")).size());
+
+    db.update("UPDATE provider_services SET price=350 WHERE provider_id=? AND service_id=?", provider, fanFix);
+    var monitor = admin.pricingMonitor(electrical, actor(adminUser)).stream().filter(r -> ((Number) r.get("id")).longValue() == fanFix).findFirst().orElseThrow();
+    assertEquals(1, ((Number) monitor.get("offers")).intValue());
+    assertEquals(1, ((Number) monitor.get("out_of_range")).intValue());
+    assertEquals(1, ((Number) admin.partnerOfferings(fanFix, null, "OUT_OF_RANGE", 0, 25, actor(adminUser)).get("total")).intValue());
+    assertThrows(IllegalArgumentException.class, () -> admin.partnerOfferings(null, null, "BOGUS", 0, 25, actor(adminUser)));
   }
 
   /** V57 keeps every partner's primary category, adds the categories of offers they already had, and keeps those offers bookable. */

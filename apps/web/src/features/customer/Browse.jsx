@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { catalogApi } from '../../shared/api.js';
 import { go } from '../../shared/router.js';
-import { Empty, Spinner, loc, useT } from '../../shared/ui.jsx';
-import { ProviderCard } from '../../shared/parts.jsx';
-import { BadgeCheck, ChevronLeft, ChevronRight, SearchX, Siren, Star, Zap } from 'lucide-react';
+import { Empty, Spinner, loc, money, rateLabel, useT } from '../../shared/ui.jsx';
+import { ProviderAvatar, ProviderCard } from '../../shared/parts.jsx';
+import { BadgeCheck, ChevronLeft, ChevronRight, Clock, MapPin, SearchX, Siren, Star, Zap } from 'lucide-react';
+import { MODEL_LABELS } from '../partner/onboardingRules.js';
+import '../partner/onboarding.css';
 import { CategoryIcon } from '../../shared/icons.jsx';
 import { useLocation } from '../../shared/location/locationContext.js';
 import { ServiceabilityNotice } from '../../shared/location/LocationSelector.jsx';
@@ -79,7 +81,8 @@ export default function Browse({ query, city, favs, onFav, onBook, userPos }) {
         <Empty icon={<SearchX size={26} aria-hidden="true" />} title={t('No Dialoo Partners found', 'कोई Dialoo पार्टनर नहीं मिला')} text={t('Try removing a filter or searching a nearby category.', 'कोई फ़िल्टर हटाएँ या पास की श्रेणी खोजें।')} />
       ) : (
         <>
-          <div className="grid">{rows.map((p) => <ProviderCard key={p.id} p={p} fav={favs.includes(p.id)} onFav={onFav} onBook={(partner) => onBook(partner, serviceId)} />)}</div>
+          {serviceId ? <CompareList rows={rows} onBook={(partner) => onBook(partner, serviceId)} />
+            : <div className="grid">{rows.map((p) => <ProviderCard key={p.id} p={p} fav={favs.includes(p.id)} onFav={onFav} onBook={(partner) => onBook(partner, serviceId)} />)}</div>}
           <div className="pager">
             <button className="btn ghost" disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={16} aria-hidden="true" />{t('Previous', 'पिछला')}</button>
             <button className="btn ghost" disabled={rows.length < 20} onClick={() => setPage(page + 1)}>{t('Next', 'अगला')}<ChevronRight size={16} aria-hidden="true" /></button>
@@ -88,4 +91,41 @@ export default function Browse({ query, city, favs, onFav, onBook, userPos }) {
       )}
     </div>
   );
+}
+
+/** Partners who offer the selected service, side by side: their own price and pricing model, charges, distance, arrival and experience. */
+export function CompareList({ rows, onBook }) {
+  const t = useT();
+  return <div className="compare" aria-label={t('Compare Dialoo Partners', 'Dialoo पार्टनर की तुलना')}>
+    {rows.map((p) => {
+      const visit = Number(p.selected_visit_charge || 0) + Number(p.selected_travel_charge || 0);
+      const model = MODEL_LABELS[p.selected_pricing_model];
+      const inspection = p.selected_pricing_model === 'INSPECTION' || p.selected_pricing_model === 'CUSTOM_QUOTE';
+      const experience = p.selected_experience_years ?? p.years_experience;
+      return <article key={p.id} className="compare-row">
+        <ProviderAvatar p={p} />
+        <div>
+          <b>{p.business_name}</b>{p.verified ? <BadgeCheck size={15} className="tick" aria-label={t('Verified', 'सत्यापित')} role="img" /> : null}
+          <div className="meta">
+            <span><Star size={12} fill="currentColor" aria-hidden="true" /> {Number(p.average_rating || 0).toFixed(1)} ({p.review_count || 0})</span>
+            {p.distance_km != null && <span><MapPin size={12} aria-hidden="true" /> {p.distance_km} km</span>}
+            {p.eta_minutes != null && <span><Clock size={12} aria-hidden="true" /> ~{p.eta_minutes} {t('min', 'मिनट')}</span>}
+            {experience ? <span>{experience} {t('yrs experience', 'साल अनुभव')}</span> : null}
+            <span className={p.available_now ? 'live-dot' : 'off-dot'}>{p.available_now ? t('Available now', 'अभी उपलब्ध') : t('Busy', 'व्यस्त')}</span>
+          </div>
+        </div>
+        <div className="cost">
+          <div>
+            <b>{inspection && Number(p.selected_service_price) === 0 ? t('Quote after visit', 'विज़िट के बाद कीमत') : <>{p.selected_pricing_model === 'STARTING_FROM' ? `${t('from', 'से')} ` : ''}{money(p.selected_service_price)} {rateLabel(p, t)}</>}</b>
+            {model && <small>{t(...model)}{p.selected_materials_included ? ` · ${t('materials included', 'सामान शामिल')}` : ''}</small>}
+            <small>{visit > 0 ? `+ ${money(visit)} ${t('visit charge', 'विज़िट शुल्क')}` : t('No visit charge', 'कोई विज़िट शुल्क नहीं')}</small>
+          </div>
+          <span className="row gap">
+            <button type="button" className="btn ghost sm" onClick={() => go(`/provider/${p.id}`)}>{t('Profile', 'प्रोफ़ाइल')}</button>
+            <button type="button" className="btn primary sm" onClick={() => onBook(p)}>{t('Book', 'बुक करें')}</button>
+          </span>
+        </div>
+      </article>;
+    })}
+  </div>;
 }

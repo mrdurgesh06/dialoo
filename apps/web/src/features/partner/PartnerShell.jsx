@@ -9,7 +9,8 @@ import { providerApi } from '../../shared/api.js';
 import { go, useRoute } from '../../shared/router.js';
 import { OfflineBanner, Sheet, useT, useToast } from '../../shared/ui.jsx';
 import { Bell, NotificationList, ProviderAvatar } from '../../shared/parts.jsx';
-import ProviderDashboard, { BecomeProvider } from '../provider/ProviderDashboard.jsx';
+import ProviderDashboard from '../provider/ProviderDashboard.jsx';
+import PartnerOnboarding from './PartnerOnboarding.jsx';
 import TopNav from '../../shared/TopNav.jsx';
 import { publishAvailability, usePartnerAvailability } from '../../shared/partnerAvailability.js';
 import { getPosition } from '../../shared/native.js';
@@ -38,7 +39,7 @@ export default function PartnerShell({ lang, setLang, user, onLogout, onSwitchTo
   };
 
   let page;
-  if (p0 === 'become-provider') page = <BecomeProvider user={user} onNeedLogin={onLogout} onLocate={locate} />;
+  if (p0 === 'become-provider') page = <PartnerOnboarding user={user} onNeedLogin={onLogout} onLocate={locate} />;
   else if (p0 === 'profile') page = <PartnerAccount user={user} lang={lang} setLang={setLang} onLogout={onLogout} onSwitchToCustomer={onSwitchToCustomer} />;
   else if (p0 === 'notifications') page = <><h1 className="page-title">{t('Notifications', 'सूचनाएँ')}</h1><NotificationList onNavigate={(n) => { if (n.entity_type === 'BOOKING' || n.entity_type === 'PROVIDER') go('/pro'); }} /></>;
   else page = <ProviderDashboard user={user} onNeedLogin={onLogout} />;

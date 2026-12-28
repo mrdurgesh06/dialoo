@@ -211,5 +211,14 @@
   "This pricing model does not fit this service.": "यह मूल्य तरीका इस सेवा के लिए सही नहीं है।",
   "This service is not in your services.": "यह सेवा आपकी सेवाओं में नहीं है।",
   "Visit charge can have at most two decimal places.": "विज़िट शुल्क में दशमलव के बाद अधिकतम दो अंक हो सकते हैं।",
-  "Visit charge must be between 0 and 5000.": "विज़िट शुल्क 0 से 5000 के बीच होना चाहिए।"
+  "Visit charge must be between 0 and 5000.": "विज़िट शुल्क 0 से 5000 के बीच होना चाहिए।",
+  "Onboarding data is invalid.": "ऑनबोर्डिंग जानकारी सही नहीं है।",
+  "Onboarding data is too large.": "ऑनबोर्डिंग जानकारी बहुत बड़ी है।",
+  "A service price is outside the allowed range. You can request an exception after approval.": "किसी सेवा की कीमत अनुमत सीमा से बाहर है। अप्रूवल के बाद आप छूट माँग सकते हैं।",
+  "This partner does not work in this category.": "यह पार्टनर इस श्रेणी में काम नहीं करता।",
+  "The partner's main category cannot be switched off.": "पार्टनर की मुख्य श्रेणी बंद नहीं की जा सकती।",
+  "Nothing to change.": "बदलने के लिए कुछ नहीं है।",
+  "Give a reason the partner can act on.": "ऐसा कारण लिखें जिस पर पार्टनर काम कर सके।",
+  "This partner does not offer this service.": "यह पार्टनर यह सेवा नहीं देता।",
+  "Unknown filter.": "अज्ञात फ़िल्टर।"
 }

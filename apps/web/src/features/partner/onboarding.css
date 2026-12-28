@@ -1,0 +1,97 @@
+/* Dialoo Partner onboarding wizard and "My Services & Pricing". Uses the shared design tokens. */
+.onb{max-width:760px;margin:0 auto;padding-bottom:24px}
+.onb-card{padding:24px}
+.onb-kicker{margin:0 0 4px;color:var(--blue);font-weight:700;font-size:var(--fs-small);letter-spacing:.04em;text-transform:uppercase}
+.onb-card .page-title{margin:0 0 6px;outline:none}
+.onb .req{color:var(--red)}
+.onb-progress{margin:8px 0 4px}
+.onb-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.onb-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--navy-2));transition:width var(--dur) var(--ease)}
+.onb-progress ol{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;list-style:none;margin:10px 0 0;padding:0}
+.onb-progress li button{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;background:none;border:0;padding:0;color:var(--muted);font-size:11px;cursor:default}
+.onb-progress li.done button:not(:disabled){cursor:pointer}
+.onb-progress .dot{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-weight:700;font-size:12px}
+.onb-progress li.done .dot{background:var(--green);border-color:var(--green);color:#fff}
+.onb-progress li.on .dot{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 0 0 4px var(--blue-soft)}
+.onb-progress li.on{color:var(--ink);font-weight:700}
+.onb-progress .lbl{text-align:center;line-height:1.2}
+@media (max-width:640px){.onb-progress .lbl{display:none}.onb-progress li.on .lbl{display:block;position:absolute;left:0;right:0;margin-top:30px}.onb-progress ol{position:relative;padding-bottom:18px}.onb-card{padding:18px}}
+.onb-actions{display:flex;gap:10px;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.onb-actions .btn{display:inline-flex;align-items:center;gap:6px}
+.onb .grow{flex:1}
+.onb-saved{margin:10px 0 0}
+.onb-search{display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:0 12px;margin:10px 0 14px;background:#fff;color:var(--muted)}
+.onb-search input{border:0;outline:0;flex:1;padding:10px 0;background:transparent;font:inherit;color:var(--ink)}
+.onb-search:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.onb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;align-items:start}
+.onb-tile{border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff;overflow:hidden;transition:border-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
+.onb-tile.on{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.onb-tile-main{display:flex;align-items:center;gap:10px;width:100%;padding:14px 12px;background:none;border:0;text-align:left;font-weight:600;font-size:14px;color:var(--ink)}
+.onb-tile-main .ico{font-size:22px}
+.onb-tile-main .tick{margin-left:auto;color:var(--blue)}
+.onb-primary{display:flex;align-items:center;gap:5px;width:100%;border:0;border-top:1px solid var(--line);background:var(--bg);padding:7px 12px;font-size:12px;font-weight:600;color:var(--muted)}
+.onb-primary.on{background:var(--orange-soft);color:#b45309}
+.onb-group{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px;margin:0 0 12px}
+.onb-group legend{display:flex;align-items:center;gap:8px;font-weight:700;padding:0 6px}
+.onb-group legend .link{margin-left:8px}
+.onb-check{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:10px;cursor:pointer}
+.onb-check:hover{background:var(--bg)}
+.onb-check.on{background:var(--blue-soft)}
+.onb-check input{margin-top:3px;width:18px;height:18px;accent-color:var(--blue)}
+.onb-check span{display:flex;flex-direction:column;gap:2px}
+.onb-badge{display:inline-flex;align-items:center;gap:4px;font-style:normal;font-size:11.5px;font-weight:600;color:#b45309;background:var(--orange-soft);border-radius:999px;padding:2px 8px;width:max-content}
+.onb-offer{border:1px solid var(--line);border-radius:var(--radius-sm);margin:0 0 10px;background:#fff}
+.onb-offer.bad{border-color:var(--red-line)}
+.onb-offer>summary{display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;list-style:none}
+.onb-offer>summary::-webkit-details-marker{display:none}
+.onb-offer[open]>summary{border-bottom:1px solid var(--line)}
+.onb-offer .offer-fields{padding:14px}
+.onb-help{margin:-4px 0 8px}
+.onb-range{margin:0 0 12px;padding:8px 10px;border-radius:10px;background:var(--bg);color:var(--muted)}
+.onb-day{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.onb-day:last-child{border-bottom:0}
+.onb-day input[type=time]{padding:6px 8px;border:1.5px solid var(--line);border-radius:8px}
+.onb-verify{list-style:none;margin:8px 0 16px;padding:0;display:grid;gap:10px}
+.onb-verify li{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:var(--radius-sm)}
+.onb-verify li.done{border-color:#bbe5c8;background:var(--green-soft)}
+.onb-verify li span{display:flex;flex-direction:column;gap:2px}
+.onb-review section{padding:12px 0;border-bottom:1px solid var(--line)}
+.onb-review h3{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin:0 0 6px}
+.onb-review .chip{margin:0 6px 6px 0;display:inline-block}
+.chip.on-soft{background:var(--blue-soft);border-color:var(--blue-line);color:var(--navy)}
+.onb-table{width:100%;border-collapse:collapse}
+.onb-table td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.onb-table td.num{text-align:right;white-space:nowrap}
+.onb-done{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--ink)}
+.onb-done>svg{color:var(--green)}
+.onb-status{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.offer-fields .check{display:flex;gap:8px;align-items:center;margin:4px 0 10px}
+
+/* My Services & Pricing */
+.mysvc-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.mysvc-head h2{margin:0;font-size:var(--fs-h2)}
+.mysvc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.mysvc-tabs button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-weight:600;font-size:13px}
+.mysvc-tabs button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.mysvc-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.mysvc-tools .onb-search{flex:1;min-width:200px;margin:0}
+.mysvc-tools select{padding:9px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff}
+.mysvc-list{display:grid;gap:10px;margin-top:12px}
+.mysvc-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff}
+.mysvc-row .info{flex:1;min-width:180px;display:flex;flex-direction:column;gap:3px}
+.mysvc-row .price{text-align:right;min-width:110px}
+.mysvc-row .price b{display:block;font-size:16px}
+.mysvc-pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--bg);color:var(--muted)}
+.pill.green{background:var(--green-soft);color:#0b6b3a}.pill.amber{background:var(--orange-soft);color:#b45309}.pill.red{background:var(--red-soft);color:var(--red)}.pill.blue{background:var(--blue-soft);color:var(--navy-2)}
+.mysvc-cats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+
+/* Customer: compare partners for one service */
+.compare{display:grid;gap:10px}
+.compare-row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:var(--radius);background:#fff;box-shadow:var(--shadow)}
+.compare-row .meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--muted);font-size:12.5px}
+.compare-row .cost{text-align:right}
+.compare-row .cost b{display:block;font-size:18px}
+.compare-row .cost small{display:block;color:var(--muted)}
+.compare-row .cost .btn{margin-top:6px}
+@media (max-width:560px){.compare-row{grid-template-columns:auto 1fr}.compare-row .cost{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;text-align:left}}

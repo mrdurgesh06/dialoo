@@ -123,8 +123,8 @@ public class ServicePricingController {
       SELECT s.id, s.name, s.name_hi, s.description, s.pricing_type, s.unit_label, COALESCE(ps.price,s.recommended_partner_price,s.base_price) AS price,
              s.min_partner_price, s.max_partner_price, s.recommended_partner_price,
              COALESCE(ps.offer_enabled, FALSE) AS enabled,
-             (bookable.service_id IS NOT NULL) AS bookable,
-             (ps.service_id IS NOT NULL) AS listed,
+             (bookable.service_id IS NOT NULL AND p.status='APPROVED') AS bookable,
+             (ps.service_id IS NOT NULL) AS listed, p.status AS provider_status,
              c.id AS category_id, c.name AS category, c.name_hi AS category_hi, c.icon AS category_icon,
              ps.pricing_model, COALESCE(ps.visit_charge,0) AS visit_charge,
              COALESCE(ps.duration_minutes,s.duration_minutes) AS duration_minutes, s.duration_minutes AS catalogue_duration_minutes,
@@ -185,7 +185,10 @@ public class ServicePricingController {
         details.available(), needsQualification ? "PENDING" : "NOT_REQUIRED",
         details.visitCharge(), details.available(), details.visitCharge(), details.notes(), details.available());
     var out = new java.util.HashMap<String, Object>(Map.of("id", id, "price", offer.price(), "enabled", offer.enabled(), "pricingModel", details.pricingModel()));
-    out.put("bookable", !db.queryForList("SELECT 1 FROM v_bookable_service_offers WHERE provider_id=? AND service_id=?", policy.get("id"), id).isEmpty());
+    out.put("bookable", !db.queryForList("""
+        SELECT 1 FROM v_bookable_service_offers o JOIN providers p ON p.id=o.provider_id
+        WHERE o.provider_id=? AND o.service_id=? AND p.status='APPROVED'
+        """, policy.get("id"), id).isEmpty());
     return out;
   }
 

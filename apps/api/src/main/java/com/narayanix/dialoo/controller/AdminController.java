@@ -32,7 +32,12 @@ public class AdminController {
   public record ServiceReq(@NotNull Long categoryId, @NotBlank @Size(max = 140) String name, @DecimalMin("0.0") BigDecimal basePrice, @Min(5) Integer durationMinutes, Boolean active,
       @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String beforePhotoPolicy,
       @Pattern(regexp = "INHERIT|OPTIONAL|REQUIRED") String afterPhotoPolicy,
-      @Size(max = 140) String nameHi, @Size(max = 255) String descriptionHi) {}
+      @Size(max = 140) String nameHi, @Size(max = 255) String descriptionHi, Boolean requiresQualification) {
+    public ServiceReq(Long categoryId, String name, BigDecimal basePrice, Integer durationMinutes, Boolean active, String beforePhotoPolicy,
+        String afterPhotoPolicy, String nameHi, String descriptionHi) {
+      this(categoryId, name, basePrice, durationMinutes, active, beforePhotoPolicy, afterPhotoPolicy, nameHi, descriptionHi, null);
+    }
+  }
   public record BannerReq(@NotBlank @Size(max = 120) String title, @Size(max = 200) String subtitle, @Size(max = 8) String emoji, @Size(max = 80) String gradient, @Size(max = 40) String ctaLabel,
       @Size(max = 120) String targetCategorySlug, @Size(max = 30) String couponCode, Integer displayOrder, Boolean active,
       LocalDateTime startsAt, LocalDateTime endsAt, Boolean updateSchedule, @Valid BannerPresentation presentation) {
@@ -278,16 +283,16 @@ public class AdminController {
   @PostMapping("/services") public Map<String, Object> addService(@Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
     String slug = r.name().trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-    long id = sql.insert("INSERT INTO services(category_id,name,name_hi,slug,description_hi,base_price,duration_minutes,is_active,before_photo_policy,after_photo_policy) VALUES(?,?,?,?,?,?,?,?,?,?)", r.categoryId(), r.name().trim(), hindi(r.nameHi()), slug, hindi(r.descriptionHi()),
+    long id = sql.insert("INSERT INTO services(category_id,name,name_hi,slug,description_hi,base_price,duration_minutes,is_active,before_photo_policy,after_photo_policy,requires_qualification) VALUES(?,?,?,?,?,?,?,?,?,?,?)", r.categoryId(), r.name().trim(), hindi(r.nameHi()), slug, hindi(r.descriptionHi()),
       r.basePrice() == null ? BigDecimal.ZERO : r.basePrice(), r.durationMinutes() == null ? 60 : r.durationMinutes(), r.active() == null || r.active(),
-      r.beforePhotoPolicy() == null ? "INHERIT" : r.beforePhotoPolicy(), r.afterPhotoPolicy() == null ? "INHERIT" : r.afterPhotoPolicy());
+      r.beforePhotoPolicy() == null ? "INHERIT" : r.beforePhotoPolicy(), r.afterPhotoPolicy() == null ? "INHERIT" : r.afterPhotoPolicy(), Boolean.TRUE.equals(r.requiresQualification()));
     audit.log(me.id(a), "SERVICE_CREATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);
   }
   @PutMapping("/services/{id}") public Map<String, Object> updateService(@PathVariable long id, @Valid @RequestBody ServiceReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");
-    int n = db.update("UPDATE services SET "+hindiFollowing("name_hi","name")+",name=?,"+hindiKeep("description_hi")+",base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active),before_photo_policy=COALESCE(?,before_photo_policy),after_photo_policy=COALESCE(?,after_photo_policy) WHERE id=?",
-      r.nameHi(), r.nameHi(), r.name().trim(), r.name().trim(), r.name().trim(), r.descriptionHi(), r.descriptionHi(), r.basePrice(), r.durationMinutes(), r.active(), r.beforePhotoPolicy(), r.afterPhotoPolicy(), id);
+    int n = db.update("UPDATE services SET "+hindiFollowing("name_hi","name")+",name=?,"+hindiKeep("description_hi")+",base_price=COALESCE(?,base_price),duration_minutes=COALESCE(?,duration_minutes),is_active=COALESCE(?,is_active),before_photo_policy=COALESCE(?,before_photo_policy),after_photo_policy=COALESCE(?,after_photo_policy),requires_qualification=COALESCE(?,requires_qualification) WHERE id=?",
+      r.nameHi(), r.nameHi(), r.name().trim(), r.name().trim(), r.name().trim(), r.descriptionHi(), r.descriptionHi(), r.basePrice(), r.durationMinutes(), r.active(), r.beforePhotoPolicy(), r.afterPhotoPolicy(), r.requiresQualification(), id);
     if (n == 0) throw new IllegalArgumentException("Service not found");
     audit.log(me.id(a), "SERVICE_UPDATED", "SERVICE", String.valueOf(id), r.name(), req.getRemoteAddr());
     return Map.of("id", id);

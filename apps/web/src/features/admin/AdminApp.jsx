@@ -12,7 +12,8 @@ import LocationsPage from './LocationsPage.jsx';
 import TrackingPage from './TrackingPage.jsx';
 import './admin.css';
 import { Check, Circle, ClipboardList, Eye, EyeOff, FolderTree, HardHat, LayoutDashboard, MapPin, Radar, Megaphone, Menu, Settings, ShieldCheck, Siren, TicketPercent, Users } from 'lucide-react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Tags } from 'lucide-react';
+import { PartnerPricingPage } from './PartnerOfferingsPages.jsx';
 
 const IDLE_LOGOUT_MS = 20 * 60 * 1000; // sign out after 20 minutes without any activity
 const EXTEND_EVERY_MS = 5 * 60 * 1000;
@@ -128,7 +129,7 @@ function AdminLogin({ onDone, notice }) {
 }
 
 const NAV = [
-  ['overview', LayoutDashboard, 'Overview', 'DASHBOARD_VIEW'], ['bookings', ClipboardList, 'Bookings', 'BOOKING_VIEW'], ['providers', HardHat, 'Providers', 'PROVIDER_VIEW'], ['users', Users, 'Users', 'USER_VIEW'],
+  ['overview', LayoutDashboard, 'Overview', 'DASHBOARD_VIEW'], ['bookings', ClipboardList, 'Bookings', 'BOOKING_VIEW'], ['providers', HardHat, 'Providers', 'PROVIDER_VIEW'], ['partner-pricing', Tags, 'Partner pricing', 'PROVIDER_VIEW'], ['users', Users, 'Users', 'USER_VIEW'],
   ['catalog', FolderTree, 'Catalog', 'CATALOG_MANAGE'], ['locations', MapPin, 'Locations', 'LOCATION_MANAGE'], ['offers', TicketPercent, 'Offers & banners', 'COUPON_MANAGE'], ['emergencies', Siren, 'Emergencies', 'BOOKING_VIEW'], ['tracking', Radar, 'Live tracking', 'BOOKING_VIEW'],
   ['complaints', ClipboardList, 'Booking complaints', 'BOOKING_VIEW'],
   ['media', FolderTree, 'Media library', 'CATALOG_MANAGE'],
@@ -164,7 +165,7 @@ function AdminShell({ user, onLogout }) {
     return () => { ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach((e) => window.removeEventListener(e, touch)); clearInterval(timer); };
   }, []); // eslint-disable-line
   const open = (n) => { setBell(false); if (n.entity_type === 'BOOKING') setPage('bookings'); else if (n.entity_type === 'PROVIDER') setPage('providers'); else if (n.entity_type === 'EMERGENCY') setPage('emergencies'); };
-  const Page = { overview: Overview, bookings: BookingsPage, providers: ProvidersPage, users: UsersPage, catalog: CatalogPage, locations: LocationsPage, offers: OffersPage, avatars: AvatarsPage, portfolio: PortfolioModeration, media: MediaLibrary, reviews: ReviewModeration, complaints: ComplaintsPage, emergencies: EmergenciesPage, tracking: TrackingPage, notify: NotifyPage, security: SecurityPage, settings: SettingsPage }[page] || Overview;
+  const Page = { overview: Overview, bookings: BookingsPage, providers: ProvidersPage, 'partner-pricing': PartnerPricingPage, users: UsersPage, catalog: CatalogPage, locations: LocationsPage, offers: OffersPage, avatars: AvatarsPage, portfolio: PortfolioModeration, media: MediaLibrary, reviews: ReviewModeration, complaints: ComplaintsPage, emergencies: EmergenciesPage, tracking: TrackingPage, notify: NotifyPage, security: SecurityPage, settings: SettingsPage }[page] || Overview;
   return (
     <div className="adm">
       <aside className={`adm-side ${menu ? 'open' : ''}`}>

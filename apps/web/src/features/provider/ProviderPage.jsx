@@ -7,6 +7,7 @@ import { back } from '../../shared/router.js';
 import { Spinner, Stars, dateTime, loc, money, useT, rateLabel } from '../../shared/ui.jsx';
 import { ArrowLeft, BadgeCheck, CornerDownRight, Heart } from 'lucide-react';
 import { ProviderAvatar } from '../../shared/parts.jsx';
+import { MODEL_LABELS } from '../partner/onboardingRules.js';
 
 export default function ProviderPage({ id, fav, onFav, onBook }) {
   const t = useT(); const [p, setP] = useState(null); const [err, setErr] = useState('');
@@ -43,7 +44,7 @@ export default function ProviderPage({ id, fav, onFav, onBook }) {
       <section className="card">
         <h3>{t('Services & prices', 'सर्विस और कीमत')}</h3>
         {p.services.length === 0 ? <p className="muted">{t('Starting price', 'शुरुआती कीमत')}: {money(p.price_from)}</p> : p.services.map((s) => (
-          <div className="svc-row" key={s.id}><div><b>{loc(t, s)}</b><span className="muted"> · ~{s.duration_minutes} {t('min', 'मिनट')}</span></div><div className="row"><b>{money(s.price)} {rateLabel(s, t)}</b><button className="btn outline sm" onClick={() => onBook(p, s.id)}>{t('Add', 'जोड़ें')}</button></div></div>
+          <div className="svc-row" key={s.id}><div><b>{loc(t, s)}</b><span className="muted"> · ~{s.duration_minutes} {t('min', 'मिनट')}{MODEL_LABELS[s.pricing_model] ? ` · ${t(...MODEL_LABELS[s.pricing_model])}` : ''}{Number(s.visit_charge) > 0 ? ` · + ${money(s.visit_charge)} ${t('visit', 'विज़िट')}` : ''}{s.materials_included ? ` · ${t('materials included', 'सामान शामिल')}` : ''}</span>{s.notes && <small className="muted" style={{ display: 'block' }}>{s.notes}</small>}</div><div className="row"><b>{s.pricing_model === 'STARTING_FROM' ? `${t('from', 'से')} ` : ''}{money(s.price)} {rateLabel(s, t)}</b><button className="btn outline sm" onClick={() => onBook(p, s.id)}>{t('Add', 'जोड़ें')}</button></div></div>
         ))}
       </section>
       <WeeklySchedule providerId={id} />

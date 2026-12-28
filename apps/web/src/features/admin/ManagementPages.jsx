@@ -29,7 +29,7 @@ export function CatalogPage() {
   const savedCat = edit?.id ? (cats || []).find((c) => c.id === edit.id) : null;
   const savedSvc = editS?.id ? (svcs || []).find((x) => x.id === editS.id) : null;
   const saveCat = async () => { try { await adminApi.saveCategory(edit.id, { name: edit.name, icon: edit.icon, description: edit.description, displayOrder: Number(edit.display_order ?? 100), featured: !!edit.is_featured, active: edit.active !== false && edit.active !== 0, etaMinutes: Number(edit.eta_minutes || 45), baseVisitFee: Number(edit.base_visit_fee ?? 49), beforePhotoRequired: !!edit.before_photo_required, afterPhotoRequired: !!edit.after_photo_required, nameHi: hindiForSave(savedCat, edit, 'name', edit.keepNameHi), descriptionHi: hindiForSave(savedCat, edit, 'description', edit.keepDescriptionHi) }); toast('Category saved', 'ok'); setEdit(null); loadC(); } catch (e) { toast(e.message, 'err'); } };
-  const saveSvc = async () => { try { await adminApi.saveService(editS.id, { categoryId: Number(editS.category_id), name: editS.name, basePrice: Number(editS.base_price || 0), durationMinutes: Number(editS.duration_minutes || 60), active: editS.is_active !== false && editS.is_active !== 0, beforePhotoPolicy: editS.before_photo_policy || 'INHERIT', afterPhotoPolicy: editS.after_photo_policy || 'INHERIT', nameHi: hindiForSave(savedSvc, editS, 'name', editS.keepNameHi) }); toast('Service saved', 'ok'); setEditS(null); loadS(); } catch (e) { toast(e.message, 'err'); } };
+  const saveSvc = async () => { try { await adminApi.saveService(editS.id, { categoryId: Number(editS.category_id), name: editS.name, basePrice: Number(editS.base_price || 0), durationMinutes: Number(editS.duration_minutes || 60), active: editS.is_active !== false && editS.is_active !== 0, beforePhotoPolicy: editS.before_photo_policy || 'INHERIT', afterPhotoPolicy: editS.after_photo_policy || 'INHERIT', requiresQualification: !!editS.requires_qualification, nameHi: hindiForSave(savedSvc, editS, 'name', editS.keepNameHi) }); toast('Service saved', 'ok'); setEditS(null); loadS(); } catch (e) { toast(e.message, 'err'); } };
   const savePolicy = async (event) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -101,7 +101,8 @@ export function CatalogPage() {
             </select></label>;
           })}
         </div>
-        <label className="chk"><input type="checkbox" checked={!!editS.is_active} onChange={(e) => setEditS({ ...editS, is_active: e.target.checked })} /> Active</label><button className="adm-btn" disabled={editS.name.trim().length < 2} onClick={saveSvc}>Save service</button>
+        <label className="chk"><input type="checkbox" checked={!!editS.is_active} onChange={(e) => setEditS({ ...editS, is_active: e.target.checked })} /> Active</label>
+        <label className="chk"><input type="checkbox" checked={!!editS.requires_qualification} onChange={(e) => setEditS({ ...editS, requires_qualification: e.target.checked })} /> Partners need a verified qualification (Admin verifies before the service can be booked)</label><button className="adm-btn" disabled={editS.name.trim().length < 2} onClick={saveSvc}>Save service</button>
         {editS.id && <LocationPricing key={`location-${editS.id}`} serviceId={editS.id} />}
         {editS.id && <form onSubmit={savePolicy} key={`policy-${editS.id}`}>
           <h3>Partner pricing policy</h3>
