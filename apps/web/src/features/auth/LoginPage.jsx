@@ -104,7 +104,8 @@ const Skyline = () => (
 
 export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGuest}) {
   const t = COPY[lang] || COPY.en;
-  const [intent, setIntent] = useState(() => localStorage.getItem('dialoo-intent') === 'provider' ? 'provider' : 'customer');
+  // "Become a Dialoo Partner" links open #/become-provider: start on the Partner login.
+  const [intent, setIntent] = useState(() => (window.location.hash.startsWith('#/become-provider') || localStorage.getItem('dialoo-intent') === 'provider' ? 'provider' : 'customer'));
   const isPartner = intent === 'provider';
   const actor = isPartner ? 'PROVIDER' : 'CUSTOMER';
   const pick = (v) => { setIntent(v); localStorage.setItem('dialoo-intent', v); setError(''); };

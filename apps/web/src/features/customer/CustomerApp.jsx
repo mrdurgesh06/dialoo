@@ -4,7 +4,8 @@ import LoginPage from '../auth/LoginPage.jsx';
 import { authApi, catalogApi, customerApi, getToken, setSession } from '../../shared/api.js';
 import { LocationProvider, useLocation } from '../../shared/location/LocationProvider.jsx';
 import { LocationNotices, LocationSelector } from '../../shared/location/LocationSelector.jsx';
-import { go, useRoute } from '../../shared/router.js';
+import { go, parseHash, useRoute } from '../../shared/router.js';
+import { PUBLIC_DEEP_LINKS } from '../../shared/seoShell.js';
 import { LangContext, OfflineBanner, RoleContext, Sheet, ToastHost, StatusBadge, useToast, usePolling } from '../../shared/ui.jsx';
 import Browse from './Browse.jsx';
 import Bookings, { ACTIVE } from './Bookings.jsx';
@@ -43,7 +44,12 @@ export default function CustomerApp() {
 function Gate({ lang, setLang }) {
   const t = (en, hi) => (lang === 'hi' && hi ? hi : en);
   const toast = useToast(); const route = useRoute();
-  const [view, setView] = useState(() => (getToken() ? 'loading' : sessionStorage.getItem('dialoo-guest') ? 'app' : 'login'));
+  const [view, setView] = useState(() => {
+    if (getToken()) return 'loading';
+    // Links from the public service pages open listings and profiles as a guest; booking still asks for sign-in.
+    if (PUBLIC_DEEP_LINKS.includes(parseHash().path[0])) sessionStorage.setItem('dialoo-guest', '1');
+    return sessionStorage.getItem('dialoo-guest') ? 'app' : 'login';
+  });
   const [user, setUser] = useState(null);
   useEffect(() => { if (view !== 'loading') return; authApi.me().then((u) => { setUser(u); setView('app'); }).catch(() => { setSession(null); setView('login'); }); }, []); // eslint-disable-line
 
