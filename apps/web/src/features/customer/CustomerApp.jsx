@@ -51,7 +51,13 @@ function Gate({ lang, setLang }) {
     return sessionStorage.getItem('dialoo-guest') ? 'app' : 'login';
   });
   const [user, setUser] = useState(null);
-  useEffect(() => { if (view !== 'loading') return; authApi.me().then((u) => { setUser(u); setView('app'); }).catch(() => { setSession(null); setView('login'); }); }, []); // eslint-disable-line
+  useEffect(() => { if (view !== 'loading') return; authApi.me().then((u) => { setUser(u); setView(u.needs_completion ? 'complete' : 'app'); }).catch(() => { setSession(null); setView('login'); }); }, []); // eslint-disable-line
+  // The server refuses every protected call for a legacy account until it completes registration (name + password).
+  useEffect(() => {
+    const onIncomplete = () => { if (!getToken()) return; authApi.me().then((u) => { setUser(u); if (u.needs_completion) setView('complete'); }).catch(() => {}); };
+    window.addEventListener('dialoo-profile-incomplete', onIncomplete);
+    return () => window.removeEventListener('dialoo-profile-incomplete', onIncomplete);
+  }, []);
 
   const needLogin = () => { sessionStorage.removeItem('dialoo-guest'); setView('login'); };
   const logout = async () => { await authApi.logout(); sessionStorage.removeItem('dialoo-guest'); setUser(null); setView('login'); go('/'); };
@@ -65,6 +71,7 @@ function Gate({ lang, setLang }) {
   if (route.path[0] === 'terms') return <TermsPage setLang={setLang} />;
   if (route.path[0] === 'delete-account') return <DeleteAccountPage setLang={setLang} />;
   if (view === 'loading') return <div className="splash"><img src="/dialoo-logo.jpeg" alt="Dialoo" /></div>;
+  if (view === 'complete') return <LoginPage lang={lang} setLang={setLang} completeUser={user || {}} onLogout={logout} onSuccess={(u) => { setUser(u); setView('app'); go(u.actor === 'PROVIDER' ? '/pro' : '/'); toast(t('Your account is ready.', 'आपका अकाउंट तैयार है।'), 'ok'); }} />;
   if (view === 'login') return <LoginPage lang={lang} setLang={setLang} onSuccess={(u) => { setUser(u); setView('app'); go(u.actor === 'PROVIDER' ? '/pro' : '/'); toast(t('Welcome to Dialoo!', 'Dialoo में आपका स्वागत है!'), 'ok'); }} onGuest={() => { sessionStorage.setItem('dialoo-guest', '1'); setView('app'); go('/'); }} />;
   if (role.actor === 'PROVIDER') return <RoleContext.Provider value={role}><PartnerShell lang={lang} setLang={setLang} user={user} onLogout={logout} onSwitchToCustomer={() => switchTo('customer')} /></RoleContext.Provider>;
   return <RoleContext.Provider value={role}><LocationProvider user={user}><ConsumerShell key={user?.id ?? 'guest'} lang={lang} setLang={setLang} user={user} onNeedLogin={needLogin} onLogout={logout} onUserUpdated={setUser} /></LocationProvider></RoleContext.Provider>;

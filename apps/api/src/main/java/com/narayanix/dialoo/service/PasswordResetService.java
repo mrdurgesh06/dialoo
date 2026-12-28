@@ -27,7 +27,14 @@ public class PasswordResetService {
         mobile, "+91" + mobile, "91" + mobile, "0" + mobile);
     if (accounts.isEmpty()) throw new IllegalArgumentException("No active account found for this mobile number.");
     long userId = ((Number) accounts.get(0).get("id")).longValue();
-    db.update("UPDATE users SET password_hash=? WHERE id=?", encoder.encode(newPassword), userId);
+    // MySQL applies SET left to right, so profile_completed_at reads the old registration_status.
+    // Resetting proves the mobile number. A legacy account with a real name is complete once it has a password.
+    db.update("""
+        UPDATE users SET password_hash=?, password_changed_at=UTC_TIMESTAMP(), phone_verified_at=COALESCE(phone_verified_at,UTC_TIMESTAMP()),
+          profile_completed_at=CASE WHEN registration_status='INCOMPLETE' AND full_name<>'Dialoo User' AND CHAR_LENGTH(TRIM(full_name))>=2 THEN UTC_TIMESTAMP() ELSE profile_completed_at END,
+          registration_status=CASE WHEN full_name<>'Dialoo User' AND CHAR_LENGTH(TRIM(full_name))>=2 THEN 'COMPLETE' ELSE registration_status END
+        WHERE id=?
+        """, encoder.encode(newPassword), userId);
     db.update("UPDATE refresh_tokens SET revoked_at=UTC_TIMESTAMP() WHERE user_id=? AND revoked_at IS NULL", userId);
     return userId;
   }

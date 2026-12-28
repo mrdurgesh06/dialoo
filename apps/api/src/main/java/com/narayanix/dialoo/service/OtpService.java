@@ -26,6 +26,10 @@ public class OtpService {
   private final JdbcTemplate db; private final SmsSender sms; private final byte[] secret; private final SecureRandom random = new SecureRandom();
   private final int ttlSeconds, cooldownSeconds, maxRequestsPer10Min, maxAttempts, maxPerIp; private final boolean devMode;
   private final Map<String, long[]> ipWindow = new ConcurrentHashMap<>();
+  private final Map<String, long[]> lookupWindow = new ConcurrentHashMap<>();
+  /** Upper bound on codes sent to one number across every purpose, so switching flows cannot be used to flood it. */
+  static final int MAX_PER_MOBILE_PER_HOUR = 12;
+  public static final java.util.Set<String> PURPOSES = java.util.Set.of("LOGIN", "REGISTRATION", "PASSWORD_RESET");
 
   public OtpService(JdbcTemplate db, SmsSender sms,
       @Value("${app.jwt.secret}") String jwtSecret,
@@ -56,6 +60,8 @@ public class OtpService {
     checkIp(ip);
     Integer recent = db.queryForObject("SELECT COUNT(*) FROM otp_verifications WHERE mobile_number=? AND purpose=? AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)", Integer.class, mobile, purpose);
     if (recent != null && recent >= maxRequestsPer10Min) throw new TooManyRequestsException("Too many OTP requests. Please try again after some time.", 600);
+    Integer hourly = db.queryForObject("SELECT COUNT(*) FROM otp_verifications WHERE mobile_number=? AND created_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)", Integer.class, mobile);
+    if (hourly != null && hourly >= MAX_PER_MOBILE_PER_HOUR) throw new TooManyRequestsException("Too many OTP requests. Please try again after some time.", 3600);
     List<Map<String, Object>> last = db.queryForList("SELECT TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP()) AS age FROM otp_verifications WHERE mobile_number=? AND purpose=? ORDER BY id DESC LIMIT 1", mobile, purpose);
     if (!last.isEmpty()) {
       int age = ((Number) last.get(0).get("age")).intValue();
@@ -106,6 +112,13 @@ public class OtpService {
   private String hash(String mobile, String otp, String purpose) {
     try { Mac mac = Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(secret, "HmacSHA256")); return HexFormat.of().formatHex(mac.doFinal((purpose + ":" + mobile + ":" + otp).getBytes(StandardCharsets.UTF_8))); }
     catch (Exception e) { throw new IllegalStateException(e); }
+  }
+
+  /** Limits account-status lookups (sign-in checks) per network: 30 per 10 minutes. */
+  public void guardLookup(String ip) {
+    if (ip == null) return; long now = System.currentTimeMillis();
+    long[] w = lookupWindow.compute(ip, (k, v) -> (v == null || now - v[0] > 600_000) ? new long[]{now, 1} : new long[]{v[0], v[1] + 1});
+    if (w[1] > 30) throw new TooManyRequestsException("Too many requests from this network. Please try again later.", 600);
   }
 
   private void checkIp(String ip) {

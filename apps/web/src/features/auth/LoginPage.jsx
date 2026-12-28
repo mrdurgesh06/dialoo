@@ -102,66 +102,214 @@ const Skyline = () => (
   </svg>
 );
 
-export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGuest}) {
+// Create Account / Log in / account completion copy (kept apart from the landing-page copy above).
+const AUTH = {
+  en: {
+    tabLogin: 'Log in', tabSignup: 'Create account', methodPwd: 'Password', methodOtp: 'OTP',
+    signupTitle: 'Create your Dialoo account', signupSub: 'We’ll verify your mobile number with an OTP before your account is created.',
+    loginTitle: 'Welcome back', loginSub: 'Log in to book services or manage your work.',
+    fullName: 'Full name', fullNamePh: 'Your full name', email: 'Email', optional: 'optional', emailPh: 'name@example.com',
+    newPwd: 'Password', newPwdPh: 'At least 8 characters, letters and numbers', confirmPwd: 'Confirm password', confirmPwdPh: 'Re-enter your password',
+    agree: 'I agree to the', create: 'Create account', creating: 'Creating…',
+    needName: 'Enter your full name (at least 2 characters).', needEmail: 'Enter a valid email address or leave it empty.',
+    needPwd: 'Use at least 8 characters with a letter and a number.', pwdMismatch: 'Passwords do not match.', needTerms: 'Please accept the Terms of Use and Privacy Policy.',
+    strength: ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'],
+    notRegistered: 'This number is not registered yet.', createWith: 'Create an account', haveAccount: 'Already registered?', logInNow: 'Log in',
+    regOtpTitle: 'Verify your mobile number', regOtpNote: 'Your account is created only after this code is verified.',
+    expired: 'This sign-up has expired. Please fill in your details again.',
+    completeTitle: 'Complete your account', completeSub: 'Your account was created with OTP only. Add your name and set a password to continue.',
+    completeName: 'Confirm your name and add an email if you like.', save: 'Save and continue', saving: 'Saving…', logout: 'Log out',
+    forgotTitle: 'Forgot password', forgotSub: 'We’ll send a reset code to your registered mobile number.', registered: 'Registered mobile number', sendReset: 'Send reset code',
+    resetTitle: 'Reset password', resetSub: (m) => `If +91 ${m} has a Dialoo account, a code was sent to it. Enter it and choose a new password.`, code: '6-digit code', resetBtn: 'Reset password', resetDone: 'Password reset. Please log in with your new password.',
+    show: 'Show or hide password',
+  },
+  hi: {
+    tabLogin: 'लॉग इन', tabSignup: 'अकाउंट बनाएँ', methodPwd: 'पासवर्ड', methodOtp: 'OTP',
+    signupTitle: 'अपना Dialoo अकाउंट बनाएँ', signupSub: 'अकाउंट बनने से पहले हम OTP से आपका मोबाइल नंबर वेरिफ़ाई करेंगे।',
+    loginTitle: 'फिर से स्वागत है', loginSub: 'सर्विस बुक करने या अपना काम संभालने के लिए लॉग इन करें।',
+    fullName: 'पूरा नाम', fullNamePh: 'आपका पूरा नाम', email: 'ईमेल', optional: 'वैकल्पिक', emailPh: 'name@example.com',
+    newPwd: 'पासवर्ड', newPwdPh: 'कम से कम 8 अक्षर, अक्षर और अंक दोनों', confirmPwd: 'पासवर्ड दोबारा', confirmPwdPh: 'पासवर्ड फिर से डालें',
+    agree: 'मैं सहमत हूँ —', create: 'अकाउंट बनाएँ', creating: 'बन रहा है…',
+    needName: 'अपना पूरा नाम डालें (कम से कम 2 अक्षर)।', needEmail: 'सही ईमेल डालें या खाली छोड़ दें।',
+    needPwd: 'कम से कम 8 अक्षर रखें, जिसमें एक अक्षर और एक अंक हो।', pwdMismatch: 'दोनों पासवर्ड एक जैसे नहीं हैं।', needTerms: 'कृपया उपयोग की शर्तें और गोपनीयता नीति स्वीकार करें।',
+    strength: ['बहुत कमज़ोर', 'कमज़ोर', 'ठीक', 'अच्छा', 'मज़बूत'],
+    notRegistered: 'यह नंबर अभी पंजीकृत नहीं है।', createWith: 'अकाउंट बनाएँ', haveAccount: 'पहले से पंजीकृत हैं?', logInNow: 'लॉग इन करें',
+    regOtpTitle: 'अपना मोबाइल नंबर वेरिफ़ाई करें', regOtpNote: 'यह कोड वेरिफ़ाई होने के बाद ही आपका अकाउंट बनेगा।',
+    expired: 'साइन-अप की समय-सीमा खत्म हो गई। कृपया जानकारी फिर से भरें।',
+    completeTitle: 'अपना अकाउंट पूरा करें', completeSub: 'आपका अकाउंट सिर्फ़ OTP से बना था। आगे बढ़ने के लिए नाम डालें और पासवर्ड सेट करें।',
+    completeName: 'अपना नाम जाँचें और चाहें तो ईमेल जोड़ें।', save: 'सेव करें और आगे बढ़ें', saving: 'सेव हो रहा है…', logout: 'लॉग आउट',
+    forgotTitle: 'पासवर्ड भूल गए', forgotSub: 'आपके पंजीकृत मोबाइल नंबर पर रीसेट कोड भेजा जाएगा।', registered: 'पंजीकृत मोबाइल नंबर', sendReset: 'रीसेट कोड भेजें',
+    resetTitle: 'पासवर्ड रीसेट करें', resetSub: (m) => `अगर +91 ${m} पर Dialoo अकाउंट है, तो उस पर कोड भेजा गया है। कोड डालें और नया पासवर्ड चुनें।`, code: '6 अंकों का कोड', resetBtn: 'पासवर्ड रीसेट करें', resetDone: 'पासवर्ड रीसेट हो गया। नए पासवर्ड से लॉग इन करें।',
+    show: 'पासवर्ड दिखाएँ या छिपाएँ',
+  },
+};
+
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const REG_KEY = 'dialoo-registration';
+/** Same rules as the server (PasswordPolicy.checkAccount); the server always re-checks. */
+export function passwordProblem(pw, mobile) {
+  if (!pw || pw.length < 8 || !/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return 'weak';
+  if (pw !== pw.trim()) return 'weak';
+  if (mobile && /^[6-9][0-9]{9}$/.test(mobile) && pw.replace(/[^0-9]/g, '').includes(mobile)) return 'weak';
+  return '';
+}
+export function passwordScore(pw) {
+  if (!pw) return 0;
+  let s = 0;
+  if (pw.length >= 8) s++;
+  if (/[A-Za-z]/.test(pw) && /[0-9]/.test(pw)) s++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) s++;
+  return pw.length < 8 ? Math.min(s, 1) : s;
+}
+
+function PasswordField({id, label, value, onChange, placeholder, show, setShow, autoComplete, invalid, describedBy, a}) {
+  return <>
+    <label className="lg-label" htmlFor={id}>{label}</label>
+    <div className={'lg-pwd' + (invalid ? ' lg-invalid' : '')}>
+      <Lock size={17} aria-hidden="true"/>
+      <input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value} maxLength={72} aria-invalid={invalid || undefined} aria-describedby={describedBy}
+        onChange={e => onChange(e.target.value)} placeholder={placeholder}/>
+      <button type="button" onClick={() => setShow(!show)} aria-label={a.show} aria-pressed={show}>{show ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
+    </div>
+  </>;
+}
+
+const FieldError = ({id, msg}) => msg ? <p className="lg-ferr" id={id} role="alert">{msg}</p> : null;
+
+export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGuest, completeUser, onLogout}) {
   const t = COPY[lang] || COPY.en;
-  // "Become a Dialoo Partner" links open #/become-provider: start on the Partner login.
+  const a = AUTH[lang] || AUTH.en;
+  // "Become a Dialoo Partner" links open #/become-provider: start on the Partner side.
   const [intent, setIntent] = useState(() => (window.location.hash.startsWith('#/become-provider') || localStorage.getItem('dialoo-intent') === 'provider' ? 'provider' : 'customer'));
   const isPartner = intent === 'provider';
   const actor = isPartner ? 'PROVIDER' : 'CUSTOMER';
   const pick = (v) => { setIntent(v); localStorage.setItem('dialoo-intent', v); setError(''); };
-  const onSuccess = (u) => onSuccessRaw(u, intent);
   const hi = lang === 'hi';
-  const [signup, setSignup] = useState(false);
-  const [step, setStep] = useState('mobile'); // mobile | otp | name | reset
-  const [mode, setMode] = useState('otp');    // otp | password
+  // screen: login | signup | otp | complete | forgot | reset
+  const [screen, setScreen] = useState(completeUser ? 'complete' : (window.location.hash.startsWith('#/signup') ? 'signup' : 'login'));
+  const [method, setMethod] = useState('otp');      // login method: otp | password
+  const [otpFlow, setOtpFlow] = useState('login');  // which OTP the code screen verifies: login | register
   const [mobile, setMobile] = useState('');
-  const [resetMode, setResetMode] = useState(false); const [resetOtp, setResetOtp] = useState(''); const [newPassword, setNewPassword] = useState('');
-  const [digits, setDigits] = useState(['', '', '', '', '', '']);
+  const [identifier, setIdentifier] = useState(''); // password login: mobile or email
   const [password, setPassword] = useState(''); const [showPwd, setShowPwd] = useState(false);
-  const [name, setName] = useState('');
+  const [reg, setReg] = useState({fullName: '', email: '', password: '', confirm: '', terms: false});
+  const [fieldErr, setFieldErr] = useState({});
+  const [registrationId, setRegistrationId] = useState('');
+  const [done, setDone] = useState(null);           // sign-in result held while a legacy account completes its profile
+  const [profile, setProfile] = useState(() => ({fullName: completeUser && completeUser.full_name !== 'Dialoo User' ? completeUser.full_name || '' : '', email: completeUser?.email || '', password: '', confirm: ''}));
+  const [hasPassword, setHasPassword] = useState(!!completeUser?.has_password);
+  const [resetOtp, setResetOtp] = useState(''); const [newPassword, setNewPassword] = useState(''); const [newConfirm, setNewConfirm] = useState('');
+  const [digits, setDigits] = useState(['', '', '', '', '', '']);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(''); const [shake, setShake] = useState(false);
+  const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [shake, setShake] = useState(false);
+  const [notRegistered, setNotRegistered] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [devOtp, setDevOtp] = useState('');
-  const [pending, setPending] = useState(null); // verify response held while asking for name
   const [installEvt, setInstallEvt] = useState(null); const [hint, setHint] = useState(false);
   const boxes = useRef([]); const cardRef = useRef(null);
 
   useEffect(() => { if (resendIn <= 0) return; const id = setTimeout(() => setResendIn(s => s - 1), 1000); return () => clearTimeout(id); }, [resendIn]);
-  useEffect(() => { if (step === 'otp') setTimeout(() => boxes.current[0]?.focus(), 60); }, [step]);
+  useEffect(() => { if (screen === 'otp') setTimeout(() => boxes.current[0]?.focus(), 60); }, [screen]);
   useEffect(() => { const h = (e) => { e.preventDefault(); setInstallEvt(e); }; window.addEventListener('beforeinstallprompt', h); return () => window.removeEventListener('beforeinstallprompt', h); }, []);
+  // Resume a sign-up that was waiting for its OTP (page reload, app switch to read the SMS).
+  useEffect(() => {
+    if (completeUser) return;
+    let saved; try { saved = JSON.parse(sessionStorage.getItem(REG_KEY) || 'null'); } catch { saved = null; }
+    if (!saved?.id) return;
+    authApi.registerStatus(saved.id).then(s => {
+      setRegistrationId(saved.id); setMobile(s.mobile); setIntent(s.actor === 'PROVIDER' ? 'provider' : 'customer'); setOtpFlow('register'); setScreen('otp');
+    }).catch(() => sessionStorage.removeItem(REG_KEY));
+  }, []); // eslint-disable-line
 
   const validMobile = /^[6-9][0-9]{9}$/.test(mobile);
   const otpValue = digits.join('');
-  function fail(msg) { setError(msg); setShake(true); setTimeout(() => setShake(false), 450); }
+  function fail(msg) { setError(msg); setNotice(''); setShake(true); setTimeout(() => setShake(false), 450); }
+  const clear = () => { setError(''); setNotice(''); setNotRegistered(false); setFieldErr({}); };
+  const go = (s) => { clear(); setScreen(s); };
   const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'});
   const toTop = () => window.scrollTo({top: 0, behavior: 'smooth'});
   const forPros = () => { pick('provider'); cardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'}); };
   async function getApp() { if (installEvt) { installEvt.prompt(); setInstallEvt(null); } else setHint(h => !h); }
 
-  async function sendOtp(e) {
-    e?.preventDefault(); setError('');
+  /** Every successful sign-in passes through here: legacy accounts complete their profile before entering the app. */
+  function finish(r) {
+    sessionStorage.removeItem(REG_KEY);
+    if (r.needsCompletion) {
+      setDone(r); setHasPassword(!!r.user?.has_password);
+      setProfile(p => ({...p, fullName: r.user?.full_name && r.user.full_name !== 'Dialoo User' ? r.user.full_name : '', email: r.user?.email || ''}));
+      go('complete'); return;
+    }
+    onSuccessRaw(r.user, intent);
+  }
+
+  // ---- OTP login (registered numbers only) ----
+  async function sendLoginOtp(e) {
+    e?.preventDefault(); clear();
     if (!validMobile) return fail(t.badMobile);
     setBusy(true);
     try {
       const r = await authApi.requestOtp(mobile);
-      setDevOtp(r.devOtp || ''); setDigits(['', '', '', '', '', '']); setResendIn(r.resendInSeconds || 30); setStep('otp');
+      setOtpFlow('login'); setDevOtp(r.devOtp || ''); setDigits(['', '', '', '', '', '']); setResendIn(r.resendInSeconds || 30); setScreen('otp');
     } catch (err) {
-      if (err.status === 429 && err.retryAfter && err.retryAfter <= 120) { setResendIn(err.retryAfter); setStep('otp'); setDigits(['', '', '', '', '', '']); }
+      if (err.authCode === 'NOT_REGISTERED') { setNotRegistered(true); setError(a.notRegistered); return; }
+      if (err.status === 429 && err.retryAfter && err.retryAfter <= 120) { setOtpFlow('login'); setResendIn(err.retryAfter); setScreen('otp'); setDigits(['', '', '', '', '', '']); }
       if (err.status !== 429) setDevOtp('');
       fail(err.message);
     } finally { setBusy(false); }
   }
 
+  // ---- Create Account ----
+  function validateSignup() {
+    const errs = {};
+    const name = reg.fullName.trim();
+    if (name.length < 2 || !/\p{L}/u.test(name)) errs.fullName = a.needName;
+    if (!validMobile) errs.mobile = t.badMobile;
+    if (reg.email.trim() && !EMAIL_RE.test(reg.email.trim())) errs.email = a.needEmail;
+    if (passwordProblem(reg.password, mobile)) errs.password = a.needPwd;
+    if (!errs.password && reg.password !== reg.confirm) errs.confirm = a.pwdMismatch;
+    if (!reg.terms) errs.terms = a.needTerms;
+    return errs;
+  }
+  async function startSignup(e) {
+    e?.preventDefault(); clear();
+    const errs = validateSignup();
+    if (Object.keys(errs).length) { setFieldErr(errs); return fail(Object.values(errs)[0]); }
+    setBusy(true);
+    try {
+      const r = await authApi.registerStart({fullName: reg.fullName.trim(), mobile, email: reg.email.trim() || null, password: reg.password, confirmPassword: reg.confirm, acceptedTerms: true, actor});
+      setRegistrationId(r.registrationId); sessionStorage.setItem(REG_KEY, JSON.stringify({id: r.registrationId}));
+      setOtpFlow('register'); setDevOtp(r.devOtp || ''); setDigits(['', '', '', '', '', '']); setResendIn(r.resendInSeconds || 30); setScreen('otp');
+    } catch (err) {
+      if (err.authCode === 'ALREADY_REGISTERED') { setFieldErr({mobile: err.message}); setError(err.message); setMethod('password'); setIdentifier(mobile); return; }
+      if (err.authCode === 'EMAIL_TAKEN') { setFieldErr({email: err.message}); return fail(err.message); }
+      fail(err.message);
+    } finally { setBusy(false); }
+  }
+
+  async function resend() {
+    clear(); setBusy(true);
+    try {
+      const r = otpFlow === 'register' ? await authApi.registerResend(registrationId, mobile) : await authApi.requestOtp(mobile);
+      setDevOtp(r.devOtp || ''); setDigits(['', '', '', '', '', '']); setResendIn(r.resendInSeconds || 30);
+    } catch (err) {
+      if (err.authCode === 'REGISTRATION_EXPIRED') { sessionStorage.removeItem(REG_KEY); go('signup'); return fail(a.expired); }
+      if (err.status === 429 && err.retryAfter) setResendIn(err.retryAfter);
+      fail(err.message);
+    } finally { setBusy(false); }
+  }
+
   async function verify(code = otpValue) {
-    setError('');
+    clear();
     if (code.length !== 6) return fail(t.badOtp);
     setBusy(true);
     try {
-      const r = await authApi.verifyOtp(mobile, code, actor);
-      if (r.isNewUser) { setPending(r); setStep('name'); } else onSuccess(r.user);
-    } catch (err) { setDigits(['', '', '', '', '', '']); setTimeout(() => boxes.current[0]?.focus(), 30); fail(err.message); }
-    finally { setBusy(false); }
+      const r = otpFlow === 'register' ? await authApi.registerVerify(registrationId, code) : await authApi.verifyOtp(mobile, code, actor);
+      finish(r);
+    } catch (err) {
+      if (err.authCode === 'REGISTRATION_EXPIRED') { sessionStorage.removeItem(REG_KEY); go('signup'); return fail(a.expired); }
+      setDigits(['', '', '', '', '', '']); setTimeout(() => boxes.current[0]?.focus(), 30); fail(err.message);
+    } finally { setBusy(false); }
   }
 
   function setDigit(i, v) {
@@ -182,30 +330,96 @@ export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGue
     boxes.current[Math.min(p.length, 5)]?.focus(); if (p.length === 6) verify(p);
   }
 
+  // ---- Password login ----
   async function passwordLogin(e) {
-    e.preventDefault(); setError('');
-    if (!(validMobile || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mobile.trim()))) return fail('Enter a valid mobile number or email address.');
+    e.preventDefault(); clear();
+    const id = identifier.trim();
+    if (!(/^[6-9][0-9]{9}$/.test(id) || EMAIL_RE.test(id))) return fail(hi ? 'सही मोबाइल नंबर या ईमेल डालें।' : 'Enter a valid mobile number or email address.');
     if (!password) return fail(t.pwdPh);
     setBusy(true);
-    try { const r = await authApi.login({phone: mobile, password, actor}); onSuccess(r.user); }
+    try { finish(await authApi.login({phone: id, password, actor})); }
     catch (err) { fail(err.message); } finally { setBusy(false); }
   }
 
-  async function saveName(e) {
-    e?.preventDefault(); setBusy(true);
-    try { if (name.trim().length >= 2) { await authApi.updateMe({fullName: name.trim()}); onSuccess({...pending.user, full_name: name.trim()}); } else onSuccess(pending.user); }
-    catch (err) { fail(err.message); } finally { setBusy(false); }
+  // ---- Complete a legacy account ----
+  async function saveProfile(e) {
+    e?.preventDefault(); clear();
+    const errs = {};
+    const name = profile.fullName.trim();
+    if (name.length < 2 || !/\p{L}/u.test(name) || name.toLowerCase() === 'dialoo user') errs.fullName = a.needName;
+    if (profile.email.trim() && !EMAIL_RE.test(profile.email.trim())) errs.email = a.needEmail;
+    const phone = (done?.user?.phone || completeUser?.phone || '').replace(/[^0-9]/g, '').slice(-10);
+    if (!hasPassword || profile.password) {
+      if (passwordProblem(profile.password, phone)) errs.password = a.needPwd;
+      else if (profile.password !== profile.confirm) errs.confirm = a.pwdMismatch;
+    }
+    if (Object.keys(errs).length) { setFieldErr(errs); return fail(Object.values(errs)[0]); }
+    setBusy(true);
+    try {
+      const me = await authApi.completeProfile({fullName: name, email: profile.email.trim() || null, password: profile.password || null, confirmPassword: profile.confirm || null});
+      const user = {...(done?.user || completeUser || {}), ...me};
+      onSuccessRaw(user, user.actor === 'PROVIDER' ? 'provider' : intent);
+    } catch (err) {
+      if (err.authCode === 'EMAIL_TAKEN') setFieldErr({email: err.message});
+      fail(err.message);
+    } finally { setBusy(false); }
+  }
+
+  // ---- Forgot password ----
+  async function requestReset(e) {
+    e.preventDefault(); clear();
+    if (!validMobile) return fail(t.badMobile);
+    setBusy(true);
+    try { const r = await authApi.requestPasswordReset(mobile); setDevOtp(r.devOtp || ''); setResendIn(r.resendInSeconds || 30); setResetOtp(''); setNewPassword(''); setNewConfirm(''); setScreen('reset'); }
+    catch (err) { fail(err.message || (hi ? 'रीसेट कोड नहीं भेजा जा सका। फिर कोशिश करें।' : 'Could not send the reset code.')); }
+    finally { setBusy(false); }
+  }
+  async function doReset(e) {
+    e.preventDefault(); clear();
+    if (!/^[0-9]{6}$/.test(resetOtp)) return fail(t.badOtp);
+    if (passwordProblem(newPassword, mobile)) { setFieldErr({password: a.needPwd}); return fail(a.needPwd); }
+    if (newPassword !== newConfirm) { setFieldErr({confirm: a.pwdMismatch}); return fail(a.pwdMismatch); }
+    setBusy(true);
+    try {
+      await authApi.resetPassword(mobile, resetOtp, newPassword);
+      setScreen('login'); setMethod('password'); setIdentifier(mobile); setPassword(''); setNotice(a.resetDone);
+    } catch (err) { fail(err.message || (hi ? 'पासवर्ड रीसेट नहीं हो सका।' : 'Password reset failed')); }
+    finally { setBusy(false); }
   }
 
   const spinner = <span className="lg-spin" aria-hidden="true"/>;
   const feats = [[BadgeCheck, t.f1, t.f1s, ''], [Zap, t.f2, t.f2s, ''], [Lock, t.f3, t.f3s, ''], [Star, t.f4, t.f4s, 'gold']];
   const stats = [[Layers, t.s1, t.s1l], [MapPin, t.s2, t.s2l], [Languages, t.s3, t.s3l], [ShieldCheck, t.s4, t.s4l]];
-  const logoRow = (
-    <div className="lg-cardhead">
-      <img className="lg-card-logo" src="/dialoo-logo-wide.webp" alt="Dialoo"/>
-      <button type="button" className="lg-chip" onClick={() => { setSignup(s => !s); setError(''); }}>{signup ? t.oldUser : t.newUser}</button>
+  const score = passwordScore(screen === 'complete' ? profile.password : screen === 'reset' ? newPassword : reg.password);
+  const meter = (pw) => pw ? <div className={'lg-meter s' + score} aria-live="polite"><span><i/><i/><i/><i/></span><small>{a.strength[score]}</small></div> : null;
+  const setR = (k) => (v) => { setReg(r => ({...r, [k]: v})); setFieldErr(f => ({...f, [k]: undefined})); setError(''); };
+  const setP = (k) => (v) => { setProfile(r => ({...r, [k]: v})); setFieldErr(f => ({...f, [k]: undefined})); setError(''); };
+
+  const roleRow = (
+    <div className="lg-role" role="radiogroup" aria-label={t.loginAs}>
+      <button type="button" role="radio" aria-checked={!isPartner} className={!isPartner ? 'on' : ''} onClick={() => pick('customer')}>
+        {!isPartner && <CheckCircle2 className="lg-tick" size={22} aria-hidden="true"/>}<UserRound size={26} aria-hidden="true"/><b>{t.customer}</b><em>{t.customerSub}</em>
+      </button>
+      <button type="button" role="radio" aria-checked={isPartner} className={isPartner ? 'on' : ''} onClick={() => pick('provider')}>
+        {isPartner && <CheckCircle2 className="lg-tick" size={22} aria-hidden="true"/>}<Briefcase size={26} aria-hidden="true"/><b>{t.partner}</b><em>{t.partnerSub}</em>
+      </button>
     </div>
   );
+  const tabs = (
+    <div className="lg-tabs" role="tablist" aria-label="Dialoo">
+      <button type="button" role="tab" aria-selected={screen === 'login'} className={screen === 'login' ? 'on' : ''} onClick={() => go('login')}>{a.tabLogin}</button>
+      <button type="button" role="tab" aria-selected={screen === 'signup'} className={screen === 'signup' ? 'on' : ''} onClick={() => go('signup')}>{a.tabSignup}</button>
+    </div>
+  );
+  const mobileInput = (id, invalid) => (
+    <div className={'lg-phone' + (invalid ? ' lg-invalid' : '')}>
+      <span className="lg-cc"><Smartphone size={18} aria-hidden="true"/>+91</span>
+      <input id={id} type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} aria-invalid={invalid || undefined} aria-describedby={invalid ? id + '-err' : undefined}
+        value={mobile} onChange={e => { setMobile(e.target.value.replace(/[^0-9]/g, '').slice(0, 10)); setFieldErr(f => ({...f, mobile: undefined})); setError(''); setNotRegistered(false); }} placeholder={t.mobilePh}/>
+      {validMobile && <CheckCircle2 className="lg-ok" size={18} aria-hidden="true"/>}
+    </div>
+  );
+  const termsLinks = <><a href="#/terms">{t.terms}</a>{isPartner && <>, <a href="#/terms?tab=partner">{t.partnerNoteLink}</a></>} {t.and} <a href="#/terms?tab=privacy">{t.privacyPolicy}</a></>;
 
   return (
     <div className="lg-page">
@@ -233,7 +447,7 @@ export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGue
             <h1 className="lg-h1">{t.h1a}<br/>{t.h1b}<em>{t.h1c}<svg viewBox="0 0 200 10" preserveAspectRatio="none" aria-hidden="true"><path d="M2 7c40-6 100-7 196-3" fill="none" stroke="#f5b50a" strokeWidth="3.5" strokeLinecap="round"/></svg></em></h1>
             <p className="lg-hero-sub">{t.heroSub}</p>
             <ul className="lg-feats" id="lg-features">
-              {feats.map(([Icon, a, b, c]) => <li key={a}><span className={'lg-ficon ' + c}><Icon size={22} aria-hidden="true"/></span><div><b>{a}</b><small>{b}</small></div></li>)}
+              {feats.map(([Icon, x, y, c]) => <li key={x}><span className={'lg-ficon ' + c}><Icon size={22} aria-hidden="true"/></span><div><b>{x}</b><small>{y}</small></div></li>)}
             </ul>
           </div>
           <PhoneMock/>
@@ -246,87 +460,100 @@ export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGue
             </ol>
           </div>
           <ul className="lg-stats">
-            {stats.map(([Icon, a, b]) => <li key={b}><Icon size={26} aria-hidden="true"/><div><b>{a}</b><small>{b}</small></div></li>)}
+            {stats.map(([Icon, x, y]) => <li key={y}><Icon size={26} aria-hidden="true"/><div><b>{x}</b><small>{y}</small></div></li>)}
           </ul>
         </section>
 
         <main className="lg-side" ref={cardRef}>
           <div className={'lg-card' + (shake ? ' lg-shake' : '')}>
-            {step === 'mobile' && !resetMode && (
-              <form onSubmit={mode === 'otp' ? sendOtp : passwordLogin} noValidate>
-                {logoRow}
-                <h2 className="lg-title">{signup ? t.titleNew : t.title}{!signup && <span className="lg-wave" aria-hidden="true"> 👋</span>}</h2>
-                <p className="lg-sub">{signup ? t.subNew : t.sub}</p>
-                <div className="lg-role" role="radiogroup" aria-label={t.loginAs}>
-                  <button type="button" role="radio" aria-checked={!isPartner} className={!isPartner ? 'on' : ''} onClick={() => pick('customer')}>
-                    {!isPartner && <CheckCircle2 className="lg-tick" size={22} aria-hidden="true"/>}<UserRound size={26} aria-hidden="true"/><b>{t.customer}</b><em>{t.customerSub}</em>
-                  </button>
-                  <button type="button" role="radio" aria-checked={isPartner} className={isPartner ? 'on' : ''} onClick={() => pick('provider')}>
-                    {isPartner && <CheckCircle2 className="lg-tick" size={22} aria-hidden="true"/>}<Briefcase size={26} aria-hidden="true"/><b>{t.partner}</b><em>{t.partnerSub}</em>
-                  </button>
-                </div>
-                {isPartner && <p className="lg-pnote" role="note"><BadgeCheck size={16} aria-hidden="true"/><span>{t.partnerNote} <a href="#/terms?tab=partner">{t.partnerNoteLink}</a></span></p>}
-
-                <label className="lg-label" htmlFor="lg-mobile">{mode === 'otp' ? t.mobile : t.mobileOrEmail}</label>
-                <div className={'lg-phone' + (error && !validMobile && mode === 'otp' ? ' lg-invalid' : '')}>
-                  {mode === 'otp' && <span className="lg-cc"><Smartphone size={18} aria-hidden="true"/>+91</span>}
-                  <input id="lg-mobile" type={mode === 'otp' ? 'tel' : 'text'} inputMode={mode === 'otp' ? 'numeric' : 'email'} autoComplete={mode === 'otp' ? 'tel-national' : 'username'} maxLength={190}
-                    value={mobile} onChange={e => { setMobile(mode === 'otp' ? e.target.value.replace(/[^0-9]/g, '').slice(0, 10) : e.target.value.slice(0, 190)); setError(''); }} placeholder={mode === 'otp' ? t.mobilePh : t.mobileOrEmail}/>
-                  {validMobile && mode === 'otp' && <CheckCircle2 className="lg-ok" size={18} aria-hidden="true"/>}
+            {screen === 'login' && (
+              <form onSubmit={method === 'otp' ? sendLoginOtp : passwordLogin} noValidate>
+                <div className="lg-cardhead"><img className="lg-card-logo" src="/dialoo-logo-wide.webp" alt="Dialoo"/></div>
+                {tabs}
+                <h2 className="lg-title">{a.loginTitle}<span className="lg-wave" aria-hidden="true"> 👋</span></h2>
+                <p className="lg-sub">{a.loginSub}</p>
+                {roleRow}
+                <div className="lg-seg" role="tablist" aria-label={hi ? 'लॉगिन का तरीका' : 'Login method'}>
+                  <button type="button" role="tab" aria-selected={method === 'otp'} className={method === 'otp' ? 'on' : ''} onClick={() => { setMethod('otp'); clear(); }}><Smartphone size={15} aria-hidden="true"/>{a.methodOtp}</button>
+                  <button type="button" role="tab" aria-selected={method === 'password'} className={method === 'password' ? 'on' : ''} onClick={() => { setMethod('password'); clear(); if (!identifier && validMobile) setIdentifier(mobile); }}><Lock size={15} aria-hidden="true"/>{a.methodPwd}</button>
                 </div>
 
-                {mode === 'password' && <>
-                  <label className="lg-label" htmlFor="lg-pwd">{t.pwd}</label>
-                  <div className="lg-pwd">
-                    <Lock size={17} aria-hidden="true"/>
-                    <input id="lg-pwd" type={showPwd ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => { setPassword(e.target.value); setError(''); }} placeholder={t.pwdPh}/>
-                    <button type="button" onClick={() => setShowPwd(!showPwd)} aria-label={hi ? 'पासवर्ड दिखाएँ या छिपाएँ' : 'Show or hide password'}>{showPwd ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
+                {method === 'otp' ? <>
+                  <label className="lg-label" htmlFor="lg-mobile">{t.mobile}</label>
+                  {mobileInput('lg-mobile', error && !validMobile)}
+                </> : <>
+                  <label className="lg-label" htmlFor="lg-id">{t.mobileOrEmail}</label>
+                  <div className="lg-phone"><UserRound size={18} aria-hidden="true" color="#8892a4"/>
+                    <input id="lg-id" type="text" inputMode="email" autoComplete="username" maxLength={190} value={identifier} onChange={e => { setIdentifier(e.target.value.slice(0, 190)); setError(''); }} placeholder={t.mobileOrEmail}/>
                   </div>
+                  <PasswordField id="lg-pwd" label={t.pwd} value={password} onChange={v => { setPassword(v); setError(''); }} placeholder={t.pwdPh} show={showPwd} setShow={setShowPwd} autoComplete="current-password" a={a}/>
                 </>}
 
+                {notice && <p className="lg-notice" role="status">{notice}</p>}
                 <div className="lg-error" role="alert" aria-live="polite">{error}</div>
+                {notRegistered && <button type="button" className="lg-ghost lg-cta" onClick={() => go('signup')}><UserRound size={18} aria-hidden="true"/>{a.createWith}</button>}
                 <button className="lg-primary" type="submit" disabled={busy}>
-                  {busy ? <>{spinner}{mode === 'otp' ? t.sending : t.loggingIn}</> : <>{mode === 'otp' ? t.send : t.login}<ArrowRight size={18} aria-hidden="true"/></>}
+                  {busy ? <>{spinner}{method === 'otp' ? t.sending : t.loggingIn}</> : <>{method === 'otp' ? t.send : t.login}<ArrowRight size={18} aria-hidden="true"/></>}
                 </button>
-                <div className="lg-links2">
-                  <button type="button" className="lg-link" onClick={() => { setMode(mode === 'otp' ? 'password' : 'otp'); setError(''); }}>{mode === 'otp' ? t.usePwd : t.useOtp}</button>
-                  {mode === 'password' && <button type="button" className="lg-link" onClick={() => { setResetMode(true); setError(''); setResetOtp(''); setNewPassword(''); }}>{t.forgot}</button>}
-                </div>
+                {method === 'password' && <button type="button" className="lg-link" onClick={() => { go('forgot'); if (!validMobile && /^[6-9][0-9]{9}$/.test(identifier.trim())) setMobile(identifier.trim()); }}>{t.forgot}</button>}
 
                 <div className="lg-divider"><span>{t.or}</span></div>
-                <button type="button" className="lg-ghost" disabled title={t.soon}><GoogleG/>{t.google}<span className="lg-soon">{t.soon}</span></button>
                 {isPartner
                   ? <a className="lg-ghost" href="#/terms?tab=partner"><Briefcase size={18} aria-hidden="true"/>{t.partnerInfo}</a>
-                  : <button type="button" className="lg-ghost" onClick={onGuest}><UserRound size={18} aria-hidden="true"/>{t.guest}</button>}
+                  : onGuest && <button type="button" className="lg-ghost" onClick={onGuest}><UserRound size={18} aria-hidden="true"/>{t.guest}</button>}
                 <p className="lg-privacy"><Lock size={15} aria-hidden="true"/>{t.privacy}</p>
               </form>
             )}
 
-            {resetMode && step === 'mobile' && (
-              <form onSubmit={async e => { e.preventDefault(); setError(''); if(!validMobile) return fail(t.badMobile); setBusy(true); try { const r=await authApi.requestPasswordReset(mobile); setDevOtp(r.devOtp||''); setResendIn(r.resendInSeconds||30); setResetMode(false); setStep('reset'); } catch(err){ fail((hi ? 'रीसेट कोड नहीं भेजा जा सका। फिर कोशिश करें।' : (err.message || 'Could not request password reset'))); } finally{setBusy(false);} }}>
-                <button type="button" className="lg-back" onClick={()=>{setResetMode(false);setError('');}}><ArrowLeft size={16}/> {t.back}</button>
-                <div className="lg-icon"><Lock size={26}/></div><h1>{hi ? 'पासवर्ड भूल गए' : 'Forgot password'}</h1><p className="lg-sub">{hi ? 'आपके पंजीकृत मोबाइल नंबर पर रीसेट कोड भेजा जाएगा।' : 'We’ll send a reset code to your registered mobile number.'}</p>
-                <label className="lg-label" htmlFor="lg-reset-mobile">{hi ? 'पंजीकृत मोबाइल नंबर' : 'Registered mobile number'}</label><div className="lg-phone"><span className="lg-cc">+91</span><input id="lg-reset-mobile" type="tel" inputMode="numeric" maxLength={10} value={mobile} onChange={e=>setMobile(e.target.value.replace(/[^0-9]/g,'').slice(0,10))} placeholder={t.mobilePh}/></div>
-                <div className="lg-error" role="alert">{error}</div><button className="lg-primary" disabled={busy}>{busy?(hi?'भेज रहे हैं…':'Sending…'):(hi ? 'रीसेट ओटीपी भेजें' : 'Send reset OTP')}<ArrowRight size={17}/></button>
+            {screen === 'signup' && (
+              <form onSubmit={startSignup} noValidate className="lg-compact">
+                <div className="lg-cardhead"><img className="lg-card-logo" src="/dialoo-logo-wide.webp" alt="Dialoo"/></div>
+                {tabs}
+                <h2 className="lg-title">{a.signupTitle}</h2>
+                <p className="lg-sub">{a.signupSub}</p>
+                {roleRow}
+                {isPartner && <p className="lg-pnote" role="note"><BadgeCheck size={16} aria-hidden="true"/><span>{t.partnerNote} <a href="#/terms?tab=partner">{t.partnerNoteLink}</a></span></p>}
+
+                <label className="lg-label" htmlFor="lg-name">{a.fullName} <span className="lg-req" aria-hidden="true">*</span></label>
+                <div className={'lg-pwd' + (fieldErr.fullName ? ' lg-invalid' : '')}><UserRound size={17} aria-hidden="true"/>
+                  <input id="lg-name" autoComplete="name" maxLength={120} required aria-invalid={!!fieldErr.fullName || undefined} aria-describedby={fieldErr.fullName ? 'lg-name-err' : undefined} value={reg.fullName} onChange={e => setR('fullName')(e.target.value)} placeholder={a.fullNamePh}/>
+                </div>
+                <FieldError id="lg-name-err" msg={fieldErr.fullName}/>
+
+                <label className="lg-label" htmlFor="lg-reg-mobile">{t.mobile} <span className="lg-req" aria-hidden="true">*</span></label>
+                {mobileInput('lg-reg-mobile', !!fieldErr.mobile)}
+                <FieldError id="lg-reg-mobile-err" msg={fieldErr.mobile}/>
+
+                <label className="lg-label" htmlFor="lg-email">{a.email} <span className="lg-opt">({a.optional})</span></label>
+                <div className={'lg-pwd' + (fieldErr.email ? ' lg-invalid' : '')}><Globe size={17} aria-hidden="true"/>
+                  <input id="lg-email" type="email" inputMode="email" autoComplete="email" maxLength={190} aria-invalid={!!fieldErr.email || undefined} aria-describedby={fieldErr.email ? 'lg-email-err' : undefined} value={reg.email} onChange={e => setR('email')(e.target.value)} placeholder={a.emailPh}/>
+                </div>
+                <FieldError id="lg-email-err" msg={fieldErr.email}/>
+
+                <PasswordField id="lg-new-pwd" label={<>{a.newPwd} <span className="lg-req" aria-hidden="true">*</span></>} value={reg.password} onChange={setR('password')} placeholder={a.newPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.password} describedBy="lg-new-pwd-err" a={a}/>
+                {meter(reg.password)}
+                <FieldError id="lg-new-pwd-err" msg={fieldErr.password}/>
+                <PasswordField id="lg-confirm" label={<>{a.confirmPwd} <span className="lg-req" aria-hidden="true">*</span></>} value={reg.confirm} onChange={setR('confirm')} placeholder={a.confirmPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.confirm} describedBy="lg-confirm-err" a={a}/>
+                <FieldError id="lg-confirm-err" msg={fieldErr.confirm}/>
+
+                <label className={'lg-check' + (fieldErr.terms ? ' lg-invalid' : '')}>
+                  <input type="checkbox" checked={reg.terms} onChange={e => setR('terms')(e.target.checked)} aria-invalid={!!fieldErr.terms || undefined}/>
+                  <span>{a.agree} {termsLinks}{AGREE_TAIL[lang] || '.'} <span className="lg-req" aria-hidden="true">*</span></span>
+                </label>
+
+                <div className="lg-error" role="alert" aria-live="polite">{error}</div>
+                <button className="lg-primary" type="submit" disabled={busy}>{busy ? <>{spinner}{a.creating}</> : <>{a.create}<ArrowRight size={18} aria-hidden="true"/></>}</button>
+                <p className="lg-switch">{a.haveAccount} <button type="button" className="lg-inline" onClick={() => go('login')}>{a.logInNow}</button></p>
               </form>
             )}
-            {step === 'reset' && (
-              <form onSubmit={async e=>{e.preventDefault();setError('');if(!/^[0-9]{6}$/.test(resetOtp))return fail((hi ? '6 अंकों का ओटीपी डालें।' : 'Enter the 6-digit OTP.'));if(newPassword.length<8)return fail((hi ? 'पासवर्ड में कम से कम 8 अक्षर हों।' : 'Password must be at least 8 characters.'));setBusy(true);try{await authApi.resetPassword(mobile,resetOtp,newPassword);setStep('mobile');setMode('password');setResetMode(false);setPassword('');setResetOtp('');setNewPassword('');setError((hi ? 'पासवर्ड रीसेट हो गया। नए पासवर्ड से लॉग इन करें।' : 'Password reset. Please log in with your new password.'));}catch(err){fail((hi ? 'पासवर्ड रीसेट नहीं हो सका। फिर कोशिश करें।' : (err.message || 'Password reset failed')));}finally{setBusy(false);}}}>
-                <button type="button" className="lg-back" onClick={()=>{setStep('mobile');setResetMode(true);setError('');}}><ArrowLeft size={16}/> {hi ? 'वापस' : 'Back'}</button>
-                <div className="lg-icon lg-icon-green"><ShieldCheck size={26}/></div><h1>{hi ? 'पासवर्ड रीसेट करें' : 'Reset password'}</h1><p className="lg-sub">{hi ? `+91 ${mobile} पर भेजा गया कोड डालें और नया पासवर्ड चुनें।` : `Enter the code sent to +91 ${mobile} and choose a new password.`}</p>
-                {devOtp && <div className="lg-dev">Development OTP: <b>{devOtp}</b></div>}
-                <label className="lg-label" htmlFor="lg-reset-code">{hi ? '6 अंकों का ओटीपी' : '6-digit OTP'}</label><input id="lg-reset-code" className="lg-reset-input" inputMode="numeric" maxLength={6} value={resetOtp} onChange={e=>setResetOtp(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="123456"/>
-                <label className="lg-label" htmlFor="lg-reset-password">{hi ? 'नया पासवर्ड' : 'New password'}</label><input id="lg-reset-password" className="lg-reset-input" type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} minLength={8} placeholder={hi ? 'कम से कम 8 अक्षर' : 'At least 8 characters'}/>
-                <div className="lg-error" role="alert">{error}</div><button className="lg-primary" disabled={busy}>{busy?(hi ? 'रीसेट हो रहा है…' : 'Resetting…'):(hi ? 'पासवर्ड रीसेट करें' : 'Reset password')}<ArrowRight size={17}/></button>
-              </form>
-            )}
-            {step === 'otp' && (
+
+            {screen === 'otp' && (
               <div>
-                <button type="button" className="lg-back" onClick={() => { setStep('mobile'); setError(''); }}><ArrowLeft size={16}/>{t.change}</button>
+                <button type="button" className="lg-back" onClick={() => go(otpFlow === 'register' ? 'signup' : 'login')}><ArrowLeft size={16}/>{t.change}</button>
                 <div className="lg-icon lg-icon-green"><ShieldCheck size={26}/></div>
-                <h1>{t.otpTitle}</h1>
+                <h1>{otpFlow === 'register' ? a.regOtpTitle : t.otpTitle}</h1>
                 <p className="lg-sub">{t.otpSub} <b className="lg-num">+91 {mobile.slice(0, 5)} {mobile.slice(5)}</b>
-                  <button type="button" className="lg-edit" onClick={() => setStep('mobile')} aria-label={t.change}><Pencil size={13}/></button></p>
+                  <button type="button" className="lg-edit" onClick={() => go(otpFlow === 'register' ? 'signup' : 'login')} aria-label={t.change}><Pencil size={13}/></button></p>
                 <p className="lg-as">{isPartner ? <Briefcase size={14} aria-hidden="true"/> : <UserRound size={14} aria-hidden="true"/>}{isPartner ? t.partner : t.customer}</p>
 
                 <div className="lg-otp" onPaste={onPaste} role="group" aria-label={hi ? 'एक बार का पासवर्ड' : 'One-time password'}>
@@ -344,32 +571,76 @@ export default function LoginPage({lang, setLang, onSuccess: onSuccessRaw, onGue
                   {busy ? <>{spinner}{t.verifying}</> : <>{t.verify}<ArrowRight size={18}/></>}
                 </button>
 
-                <div className="lg-resend">
-                  {resendIn > 0 ? <span>{t.resendIn} <b>0:{String(resendIn).padStart(2, '0')}</b></span>
-                    : <button type="button" className="lg-link" onClick={sendOtp} disabled={busy}>{t.resend}</button>}
+                <div className="lg-resend" aria-live="polite">
+                  {resendIn > 0 ? <span>{t.resendIn} <b>{Math.floor(resendIn / 60)}:{String(resendIn % 60).padStart(2, '0')}</b></span>
+                    : <button type="button" className="lg-link" onClick={resend} disabled={busy}>{t.resend}</button>}
                 </div>
-                <p className="lg-note">{t.expires}</p>
+                <p className="lg-note">{t.expires}{otpFlow === 'register' && <> {a.regOtpNote}</>}</p>
               </div>
             )}
 
-            {step === 'name' && (
-              <form onSubmit={saveName}>
+            {screen === 'complete' && (
+              <form onSubmit={saveProfile} noValidate className="lg-compact">
                 <div className="lg-icon lg-icon-green"><CheckCircle2 size={26}/></div>
-                <h1>{t.nameTitle}</h1>
-                <p className="lg-sub">{t.nameSub}</p>
-                <label className="lg-label" htmlFor="lg-name">{t.name}</label>
-                <div className="lg-pwd"><input id="lg-name" autoFocus autoComplete="name" value={name} onChange={e => setName(e.target.value)} placeholder={t.namePh} maxLength={120}/></div>
+                <h1>{a.completeTitle}</h1>
+                <p className="lg-sub">{hasPassword ? a.completeName : a.completeSub}</p>
+                <label className="lg-label" htmlFor="lg-c-name">{a.fullName} <span className="lg-req" aria-hidden="true">*</span></label>
+                <div className={'lg-pwd' + (fieldErr.fullName ? ' lg-invalid' : '')}><UserRound size={17} aria-hidden="true"/>
+                  <input id="lg-c-name" autoFocus autoComplete="name" maxLength={120} aria-invalid={!!fieldErr.fullName || undefined} value={profile.fullName} onChange={e => setP('fullName')(e.target.value)} placeholder={a.fullNamePh}/>
+                </div>
+                <FieldError id="lg-c-name-err" msg={fieldErr.fullName}/>
+                <label className="lg-label" htmlFor="lg-c-email">{a.email} <span className="lg-opt">({a.optional})</span></label>
+                <div className={'lg-pwd' + (fieldErr.email ? ' lg-invalid' : '')}><Globe size={17} aria-hidden="true"/>
+                  <input id="lg-c-email" type="email" autoComplete="email" maxLength={190} value={profile.email} onChange={e => setP('email')(e.target.value)} placeholder={a.emailPh}/>
+                </div>
+                <FieldError id="lg-c-email-err" msg={fieldErr.email}/>
+                {!hasPassword && <>
+                  <PasswordField id="lg-c-pwd" label={<>{a.newPwd} <span className="lg-req" aria-hidden="true">*</span></>} value={profile.password} onChange={setP('password')} placeholder={a.newPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.password} a={a}/>
+                  {meter(profile.password)}
+                  <FieldError id="lg-c-pwd-err" msg={fieldErr.password}/>
+                  <PasswordField id="lg-c-confirm" label={<>{a.confirmPwd} <span className="lg-req" aria-hidden="true">*</span></>} value={profile.confirm} onChange={setP('confirm')} placeholder={a.confirmPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.confirm} a={a}/>
+                  <FieldError id="lg-c-confirm-err" msg={fieldErr.confirm}/>
+                </>}
                 <div className="lg-error" role="alert" aria-live="polite">{error}</div>
-                <button className="lg-primary" type="submit" disabled={busy}>{busy ? <>{spinner}</> : <>{t.cont}<ArrowRight size={18}/></>}</button>
-                <button type="button" className="lg-link" onClick={() => onSuccess(pending.user)}>{t.skip}</button>
+                <button className="lg-primary" type="submit" disabled={busy}>{busy ? <>{spinner}{a.saving}</> : <>{a.save}<ArrowRight size={18}/></>}</button>
+                {onLogout && <button type="button" className="lg-link" onClick={onLogout}>{a.logout}</button>}
+              </form>
+            )}
+
+            {screen === 'forgot' && (
+              <form onSubmit={requestReset} noValidate>
+                <button type="button" className="lg-back" onClick={() => go('login')}><ArrowLeft size={16}/> {t.back}</button>
+                <div className="lg-icon"><Lock size={26}/></div><h1>{a.forgotTitle}</h1><p className="lg-sub">{a.forgotSub}</p>
+                <label className="lg-label" htmlFor="lg-reset-mobile">{a.registered}</label>
+                {mobileInput('lg-reset-mobile', error && !validMobile)}
+                <div className="lg-error" role="alert">{error}</div>
+                <button className="lg-primary" disabled={busy}>{busy ? <>{spinner}{t.sending}</> : <>{a.sendReset}<ArrowRight size={17}/></>}</button>
+              </form>
+            )}
+            {screen === 'reset' && (
+              <form onSubmit={doReset} noValidate className="lg-compact">
+                <button type="button" className="lg-back" onClick={() => go('forgot')}><ArrowLeft size={16}/> {hi ? 'वापस' : 'Back'}</button>
+                <div className="lg-icon lg-icon-green"><ShieldCheck size={26}/></div><h1>{a.resetTitle}</h1><p className="lg-sub">{a.resetSub(mobile)}</p>
+                {devOtp && <div className="lg-dev">{t.devHint} <b>{devOtp}</b></div>}
+                <label className="lg-label" htmlFor="lg-reset-code">{a.code}</label>
+                <input id="lg-reset-code" className="lg-reset-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={resetOtp} onChange={e => setResetOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder="123456"/>
+                <PasswordField id="lg-reset-password" label={a.newPwd} value={newPassword} onChange={v => { setNewPassword(v); setFieldErr({}); }} placeholder={a.newPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.password} a={a}/>
+                {meter(newPassword)}
+                <PasswordField id="lg-reset-confirm" label={a.confirmPwd} value={newConfirm} onChange={v => { setNewConfirm(v); setFieldErr({}); }} placeholder={a.confirmPwdPh} show={showPwd} setShow={setShowPwd} autoComplete="new-password" invalid={!!fieldErr.confirm} a={a}/>
+                <div className="lg-error" role="alert">{error}</div>
+                <button className="lg-primary" disabled={busy}>{busy ? <>{spinner}</> : <>{a.resetBtn}<ArrowRight size={17}/></>}</button>
+                <div className="lg-resend">
+                  {resendIn > 0 ? <span>{t.resendIn} <b>0:{String(resendIn).padStart(2, '0')}</b></span>
+                    : <button type="button" className="lg-link" onClick={requestReset} disabled={busy}>{t.resend}</button>}
+                </div>
               </form>
             )}
           </div>
 
-          <p className="lg-terms">
-            {t.termsPre} <a href="#/terms">{t.terms}</a>{isPartner && <>, <a href="#/terms?tab=partner">{t.partnerNoteLink}</a></>} {t.and} <a href="#/terms?tab=privacy">{t.privacyPolicy}</a>{AGREE_TAIL[lang] || '.'}
+          {screen === 'login' && <p className="lg-terms">
+            {t.termsPre} {termsLinks}{AGREE_TAIL[lang] || '.'}
             <span className="lg-ver"> v{TERMS_VERSION}</span>
-          </p>
+          </p>}
           <p className="lg-secure"><Lock size={12} aria-hidden="true"/> {t.secure}</p>
         </main>
       </div>

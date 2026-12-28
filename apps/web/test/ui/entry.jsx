@@ -210,11 +210,40 @@ export async function run(H) {
   const hindiTree = (child) => <LangContext.Provider value={{ lang: 'hi', t: hindi }}>{child}</LangContext.Provider>;
   m = await mount(hindiTree(<LoginPage lang="hi" setLang={() => {}} onSuccess={() => {}} onGuest={() => {}} />));
   ok('Customer login language control has a Hindi accessible name', !!q('[aria-label="भाषा बदलें"]'));
-  await click(btn('पासवर्ड से लॉग इन करें', m.host));
+  await click(btn('पासवर्ड', m.host));
   const forgot = btn('पासवर्ड भूल', m.host);
   if (forgot) await click(forgot);
   ok('Hindi password-reset label is associated with its registered mobile input',
     !!q('#lg-reset-mobile') && q('label[for="lg-reset-mobile"]')?.textContent.includes('पंजीकृत'));
+  await unmount(m);
+
+  // ---------- verified registration and registered-only OTP login ----------
+  reset(); m = await mount(wrap(<LoginPage lang="en" setLang={() => {}} onSuccess={() => {}} onGuest={() => {}} />));
+  ok('login screen has separate Log in and Create account tabs', !!q('.lg-tabs') && q('.lg-tabs').textContent.includes('Log in') && q('.lg-tabs').textContent.includes('Create account'));
+  ok('login offers OTP and Password methods', !!q('.lg-seg') && q('.lg-seg').textContent.includes('OTP') && q('.lg-seg').textContent.includes('Password'));
+  await setVal(q('#lg-mobile'), '9000000000');
+  await click(q('form button[type="submit"]'));
+  ok('OTP login for an unregistered number offers Create account instead of sending a code',
+    text().includes('not registered') && !!q('.lg-cta') && !q('.lg-otp'), text().slice(0, 400));
+  await click(q('.lg-cta'));
+  ok('Create account form shows the mandatory fields', !!q('#lg-name') && !!q('#lg-reg-mobile') && !!q('#lg-email') && !!q('#lg-new-pwd') && !!q('#lg-confirm') && !!q('.lg-check input'));
+  ok('mobile number carries over to Create account', q('#lg-reg-mobile')?.value === '9000000000');
+  await setVal(q('#lg-reg-mobile'), '');
+  await click(q('form button[type="submit"]'));
+  ok('empty Create account shows field errors', !!q('#lg-name-err') && !!q('#lg-reg-mobile-err') && !!q('#lg-new-pwd-err') && !!q('.lg-check.lg-invalid'), text().slice(0, 500));
+  ok('no registration request is sent while the form is invalid', !calls.some((x) => x.u === '/auth/register/start'));
+  await setVal(q('#lg-name'), 'Asha Verma'); await setVal(q('#lg-reg-mobile'), '9876501234');
+  await setVal(q('#lg-email'), 'bad-email'); await setVal(q('#lg-new-pwd'), 'Sunrise42!'); await setVal(q('#lg-confirm'), 'Sunrise43!');
+  ok('password strength meter is shown', !!q('.lg-meter') && q('.lg-meter').textContent.includes('Strong'), q('.lg-meter')?.textContent);
+  await click(q('form button[type="submit"]'));
+  ok('invalid email and mismatched confirmation are reported per field', !!q('#lg-email-err') && !!q('#lg-confirm-err'));
+  await setVal(q('#lg-email'), ''); await setVal(q('#lg-confirm'), 'Sunrise42!');
+  await click(q('.lg-check input'));
+  await click(q('form button[type="submit"]'));
+  const started = calls.find((x) => x.u === '/auth/register/start');
+  ok('registration starts with the details, terms and side', !!started && started.b.fullName === 'Asha Verma' && started.b.mobile === '9876501234' && started.b.email === null && started.b.acceptedTerms === true && started.b.actor === 'CUSTOMER' && started.b.confirmPassword === 'Sunrise42!', JSON.stringify(started?.b));
+  ok('registration moves to the OTP step with a resend countdown', !!q('.lg-otp') && text().includes('Verify your mobile number') && text().includes('Resend OTP in'));
+  ok('open sign-up is remembered for resume', !!window.sessionStorage.getItem('dialoo-registration'));
   await unmount(m);
 
   function RenewableGallery() {

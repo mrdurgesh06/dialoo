@@ -31,7 +31,7 @@ class MigrationUpgradeMySqlTest {
       var info = flyway.info();
       assertEquals(0, info.pending().length);
       for (var applied : info.applied()) assertEquals(MigrationState.SUCCESS, applied.getState(), applied.getScript());
-      assertEquals("55", info.current().getVersion().getVersion());
+      assertEquals("56", info.current().getVersion().getVersion());
       var db = new JdbcTemplate(source);
       assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM revenue_schedule_lock", Integer.class));
       // V54: every seeded catalogue row carries a Devanagari display name; English stays the source of truth.
@@ -99,7 +99,7 @@ class MigrationUpgradeMySqlTest {
       var latest = flyway(source, null);
       latest.migrate();
       latest.validate();
-      assertEquals("55", latest.info().current().getVersion().getVersion());
+      assertEquals("56", latest.info().current().getVersion().getVersion());
 
       assertNull(db.queryForObject("SELECT name_hi FROM categories WHERE slug='electrician'", String.class));
       assertEquals("वायरिंग, पंखे, स्विच, इन्वर्टर", db.queryForObject("SELECT description_hi FROM categories WHERE slug='electrician'", String.class));
@@ -144,7 +144,7 @@ class MigrationUpgradeMySqlTest {
       var latest = flyway(source, null);
       latest.migrate();
       latest.validate();
-      assertEquals("55", latest.info().current().getVersion().getVersion());
+      assertEquals("56", latest.info().current().getVersion().getVersion());
 
       Map<String, Object> bookingAfter = db.queryForMap("SELECT * FROM bookings WHERE id=?", booking);
       bookingBefore.forEach((column, value) -> assertEquals(value, bookingAfter.get(column), "bookings." + column));

@@ -63,17 +63,21 @@ public class SecurityConfig {
         .accessDeniedHandler((req, res, ex) -> {
           res.setStatus(HttpServletResponse.SC_FORBIDDEN);
           res.setContentType("application/json;charset=UTF-8");
-          res.getWriter().write("{\"error\":\"You do not have access to this resource.\"}");
+          if (incompleteAccount()) res.getWriter().write("{\"error\":\"Please complete your account to continue.\",\"code\":\"PROFILE_INCOMPLETE\"}");
+          else res.getWriter().write("{\"error\":\"You do not have access to this resource.\"}");
         }))
       .authorizeHttpRequests(a -> a
         // STOMP handshake: identity is proven in the CONNECT frame (JWT) and every SUBSCRIBE/SEND is authorised in StompAuthInterceptor.
         .requestMatchers("/ws/tracking", "/ws/tracking/**").permitAll()
-        .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/otp/**", "/api/v1/auth/password/forgot/**",
+        .requestMatchers("/api/v1/auth/register", "/api/v1/auth/register/**", "/api/v1/auth/login", "/api/v1/auth/otp/**", "/api/v1/auth/password/forgot/**",
           "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/health", "/actuator/health/**").permitAll()
         .requestMatchers("/api/v1/admin/auth/login", "/api/v1/admin/auth/verify", "/api/v1/admin/auth/verify-widget", "/api/v1/admin/auth/forgot", "/api/v1/admin/auth/reset", "/api/v1/admin/auth/change-initial").permitAll()
         .requestMatchers(HttpMethod.GET, "/api/v1/categories", "/api/v1/categories/**", "/api/v1/providers", "/api/v1/providers/**",
           "/api/v1/rentals", "/api/v1/projects", "/api/v1/subscription-plans", "/api/v1/feature-flags", "/api/v1/banners", "/api/v1/banners/*/public-artwork/*",
           "/api/v1/cities", "/api/v1/search/**", "/api/v1/geo/**", "/api/v1/serviceability", "/api/v1/coupons/available").permitAll()
+        // A legacy account that has not completed registration (name + password) may only read its profile, complete it,
+        // refresh and log out. Public catalogue reads above stay open. Everything else answers PROFILE_INCOMPLETE.
+        .requestMatchers(SecurityConfig::blockedForIncompleteAccount).denyAll()
         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "SUPPORT")
         // ---- One login = one side. A Consumer session can never call Partner APIs and a Partner session can never call Consumer APIs. ----
         .requestMatchers("/api/v1/provider/**", "/api/v1/providers/apply", "/api/v1/reviews/*/reply").hasAuthority("ACTOR_PROVIDER")
@@ -85,6 +89,20 @@ public class SecurityConfig {
         .anyRequest().authenticated())
       .addFilterBefore(new JwtFilter(jwt, db), UsernamePasswordAuthenticationFilter.class);
     return http.build();
+  }
+
+  static final String INCOMPLETE_AUTHORITY = "ACCOUNT_INCOMPLETE";
+  private static final Set<String> INCOMPLETE_ALLOWED = Set.of("/api/v1/auth/me", "/api/v1/auth/complete-profile", "/api/v1/auth/logout", "/api/v1/auth/refresh");
+
+  static boolean incompleteAccount() {
+    var auth = SecurityContextHolder.getContext().getAuthentication();
+    return auth != null && auth.getAuthorities().stream().anyMatch(g -> INCOMPLETE_AUTHORITY.equals(g.getAuthority()));
+  }
+
+  static boolean blockedForIncompleteAccount(HttpServletRequest req) {
+    if (!incompleteAccount()) return false;
+    String path = req.getRequestURI().substring(req.getContextPath().length());
+    return !INCOMPLETE_ALLOWED.contains(path);
   }
 
   /**
@@ -103,7 +121,7 @@ public class SecurityConfig {
           Claims claims = jwt.parse(h.substring(7));
           if (claims.get("typ") == null) {
             String phone = claims.getSubject();
-            List<Map<String, Object>> u = db.queryForList("SELECT id,role,enabled,phone_epoch FROM users WHERE phone=?", phone);
+            List<Map<String, Object>> u = db.queryForList("SELECT id,role,enabled,phone_epoch,registration_status FROM users WHERE phone=?", phone);
             if (!u.isEmpty() && Boolean.TRUE.equals(u.get(0).get("enabled")) && JwtService.matchesPhoneAccount(claims,u.get(0),db)) {
               String role = (String) u.get(0).get("role");
               String actor = "PROVIDER".equals(claims.get("actor", String.class)) ? "PROVIDER" : "CUSTOMER";   // tokens without the claim (old sessions) count as CUSTOMER
@@ -113,7 +131,9 @@ public class SecurityConfig {
                 if (live) db.update("UPDATE admin_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=? AND last_seen_at<DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE)", sid);
                 else role = "CUSTOMER";   // staff account without a live 2-step admin session gets no admin rights
               }
-              SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(phone, null, List.of(new SimpleGrantedAuthority("ROLE_" + role), new SimpleGrantedAuthority("ACTOR_" + actor))));
+              var authorities = new java.util.ArrayList<SimpleGrantedAuthority>(List.of(new SimpleGrantedAuthority("ROLE_" + role), new SimpleGrantedAuthority("ACTOR_" + actor)));
+              if ("INCOMPLETE".equals(u.get(0).get("registration_status")) && !STAFF.contains(role)) authorities.add(new SimpleGrantedAuthority(INCOMPLETE_AUTHORITY));
+              SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(phone, null, authorities));
             }
           }
         } catch (Exception ignored) { SecurityContextHolder.clearContext(); }

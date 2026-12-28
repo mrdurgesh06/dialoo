@@ -91,7 +91,7 @@ public class AdminAuthService {
     if (!"mfa".equals(c.get("typ"))) throw new IllegalArgumentException("Sign-in step expired. Please start again.");
     String phone = c.getSubject();
     String verified;
-    try { verified = widget.verify(accessToken); }
+    try { verified = widget.verify(accessToken, "ADMIN_LOGIN"); }
     catch (IllegalArgumentException e) { attempt(phone, ip, false, "BAD_OTP"); throw e; }
     if (!verified.equals(OtpService.normalize(phone))) { attempt(phone, ip, false, "OTP_NUMBER_MISMATCH"); throw new IllegalArgumentException("Invalid or expired code."); }
     return completeMfa(phone, ip, ua);

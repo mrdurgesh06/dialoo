@@ -7,7 +7,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -52,6 +55,11 @@ public class Msg91WidgetVerifier {
   private final String authKey;
   private final RestClient client = RestClient.builder().build();
   private final Map<String, Long> usedTokens = new ConcurrentHashMap<>();
+  /** Durable single-use record (V56). Optional so plain unit tests can build the verifier without a database. */
+  private JdbcTemplate db;
+
+  @Autowired(required = false)
+  void setDatabase(JdbcTemplate db) { this.db = db; }
 
   public Msg91WidgetVerifier(
       @Value("${app.otp.msg91.web.widget-id:}") String webWidgetId,
@@ -83,13 +91,21 @@ public class Msg91WidgetVerifier {
   public String tokenAuth() { return tokenAuth(Platform.WEB); }
 
   /** Returns the verified 10-digit Indian mobile number, or throws IllegalArgumentException. */
-  public String verify(String accessToken) {
+  public String verify(String accessToken) { return verify(accessToken, "LOGIN"); }
+
+  /**
+   * Verifies the token for one flow (LOGIN, REGISTRATION, PASSWORD_RESET, ADMIN_LOGIN ...). MSG91 tokens carry no
+   * purpose of their own, so each token is consumed exactly once, by the first flow that presents it, and that use is
+   * recorded in the database: the same token can never be replayed into another flow, another instance or after a restart.
+   */
+  public String verify(String accessToken, String purpose) {
     if (!anyEnabled()) throw new IllegalStateException("MSG91 OTP widget is not configured on the server");
     if (accessToken == null || accessToken.length() < 20 || accessToken.length() > 4000) throw new IllegalArgumentException("OTP verification failed. Please try again.");
     long now = System.currentTimeMillis();
     usedTokens.values().removeIf(t -> now - t > REPLAY_WINDOW_MS);
     String fingerprint = sha256(accessToken);
     if (usedTokens.putIfAbsent(fingerprint, now) != null) throw new IllegalArgumentException("This OTP was already used. Please request a new OTP.");
+    claim(fingerprint, purpose);
     try {
       @SuppressWarnings("unchecked")
       Map<String, Object> res = client.post().uri(VERIFY_URL).contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)
@@ -98,17 +114,32 @@ public class Msg91WidgetVerifier {
       boolean failed = res == null || "error".equalsIgnoreCase(type) || "fail".equalsIgnoreCase(String.valueOf(res.get("status"))) || Boolean.TRUE.equals(res.get("hasError"));
       String digits = res == null || res.get("message") == null ? "" : String.valueOf(res.get("message")).replaceAll("[^0-9]", "");
       if (failed || digits.length() < 10) {
-        usedTokens.remove(fingerprint);
+        usedTokens.remove(fingerprint); release(fingerprint);
         log.warn("MSG91 access-token verification rejected: {}", res);
         throw new IllegalArgumentException("OTP verification failed. Please try again.");
       }
-      return OtpService.normalize(digits);
+      String verified = OtpService.normalize(digits);
+      if (db != null) db.update("UPDATE otp_widget_token_uses SET mobile=? WHERE fingerprint=?", verified, fingerprint);
+      return verified;
     } catch (RestClientResponseException e) {
-      usedTokens.remove(fingerprint);
+      usedTokens.remove(fingerprint); release(fingerprint);
       log.error("MSG91 verifyAccessToken HTTP {}: {}", e.getStatusCode().value(), e.getResponseBodyAsString());
       if (e.getStatusCode().is4xxClientError()) throw new IllegalStateException("MSG91 refused the verification request. Check MSG91_AUTH_KEY and the Authkey IP whitelist (Render outbound IPs).", e);
       throw new IllegalStateException("MSG91 is temporarily unavailable. Please try again.", e);
     }
+  }
+
+  private void claim(String fingerprint, String purpose) {
+    if (db == null) return;
+    try {
+      db.update("INSERT INTO otp_widget_token_uses(fingerprint,purpose,used_at) VALUES(?,?,UTC_TIMESTAMP())", fingerprint, purpose);
+    } catch (DuplicateKeyException used) {
+      throw new IllegalArgumentException("This OTP was already used. Please request a new OTP.");
+    }
+  }
+
+  private void release(String fingerprint) {
+    if (db != null) db.update("DELETE FROM otp_widget_token_uses WHERE fingerprint=? AND mobile IS NULL", fingerprint);
   }
 
   private static String sha256(String s) {

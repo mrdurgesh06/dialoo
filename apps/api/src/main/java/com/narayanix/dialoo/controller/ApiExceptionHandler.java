@@ -14,6 +14,7 @@ public class ApiExceptionHandler {
  ResponseEntity<?> oversizedUpload() {
    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of("error", "The attachment exceeds the upload limit."));
  }
+ @ExceptionHandler(com.narayanix.dialoo.service.AuthFlowException.class) ResponseEntity<?> authFlow(com.narayanix.dialoo.service.AuthFlowException e){return ResponseEntity.status(e.status()).body(Map.of("error",e.getMessage(),"code",e.code()));}
  @ExceptionHandler(TooManyRequestsException.class) ResponseEntity<?> tooMany(TooManyRequestsException e){return ResponseEntity.status(429).header("Retry-After",String.valueOf(e.getRetryAfterSeconds())).body(Map.of("error",e.getMessage(),"retryAfterSeconds",e.getRetryAfterSeconds()));}
  @ExceptionHandler(IllegalStateException.class) ResponseEntity<?> illegalState(IllegalStateException e){return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error",e.getMessage()==null?"External service failed":e.getMessage()));}
  @ExceptionHandler(IllegalArgumentException.class) ResponseEntity<?> badRequest(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("error",e.getMessage()));}

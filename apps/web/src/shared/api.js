@@ -114,7 +114,9 @@ export async function api(path, { method = 'GET', body, auth = true, admin = fal
   if (!response.ok) {
     if (response.status === 401 && admin) { adminSession.set(null); window.dispatchEvent(new Event('dialoo-admin-expired')); }
     const e = new Error(data.localizedError || data.error || localError('Request failed. Please try again.'));
-    e.code = data.error; e.status = response.status; e.retryAfter = data.retryAfterSeconds; e.fields = data.fields;
+    e.code = data.error; e.authCode = data.code; e.status = response.status; e.retryAfter = data.retryAfterSeconds; e.fields = data.fields;
+    // A legacy account must finish registration (name + password) before anything else works.
+    if (data.code === 'PROFILE_INCOMPLETE' && !admin) window.dispatchEvent(new Event('dialoo-profile-incomplete'));
     throw e;
   }
   return data;
@@ -191,12 +193,30 @@ export const profileApi = {
 };
 
 export const authApi = {
-  register: (body) => api('/auth/register', { method: 'POST', body, auth: false }),
+  // Create Account: details -> REGISTRATION OTP -> account. Nothing is created before the OTP is verified.
+  registerStart: async (body) => {
+    const r = await api('/auth/register/start', { method: 'POST', body, auth: false });
+    if (r.otpMode === 'msg91-widget') { const cfg = await otpConfig(); const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, r.mobile); }
+    return r;
+  },
+  registerResend: async (registrationId, mobile) => {
+    const r = await api('/auth/register/resend', { method: 'POST', body: { registrationId }, auth: false });
+    if (r.otpMode === 'msg91-widget') { const cfg = await otpConfig(); const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, mobile); }
+    return r;
+  },
+  registerStatus: (registrationId) => api('/auth/register/status', { method: 'POST', body: { registrationId }, auth: false }),
+  registerVerify: async (registrationId, otp) => {
+    const cfg = await otpConfig(); let body = { registrationId, otp };
+    if (cfg.mode === 'msg91-widget') { const { msg91Verify } = await import('./msg91.js'); body = { registrationId, accessToken: await msg91Verify(cfg, otp) }; }
+    const r = await api('/auth/register/verify', { method: 'POST', body, auth: false });
+    clearAuthCache(); setSession(r); return r;
+  },
+  completeProfile: (body) => api('/auth/complete-profile', { method: 'POST', body }),
   login: async (body) => { const r = await api('/auth/login', { method: 'POST', body: { acceptedTerms: true, ...body }, auth: false }); clearAuthCache(); setSession(r); return r; },
   requestOtp: oneOtpSubmission((mobile) => timeOtpStage('dialoo.web.otp.ack', async () => {
-    const cfg = await otpConfig();
-    if (cfg.mode === 'msg91-widget') { const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, mobile); return { message: 'OTP sent', expiresInSeconds: 300, resendInSeconds: 30 }; }
-    return api('/auth/otp/request', { method: 'POST', body: { mobile }, auth: false });
+    const r = await api('/auth/otp/request', { method: 'POST', body: { mobile, purpose: 'LOGIN' }, auth: false });
+    if (r.otpMode === 'msg91-widget') { const cfg = await otpConfig(); const { msg91Send } = await import('./msg91.js'); await msg91Send(cfg, mobile); }
+    return r;
   })),
   // With the MSG91 widget on, the reset code is sent and checked by the same widget as login; the server re-verifies its token.
   requestPasswordReset: async (mobile) => {

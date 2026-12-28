@@ -43,6 +43,10 @@ globalThis.fetch = w.fetch = async (url, init = {}) => {
     return json({ serviceAmount: price, visitFee: 0, taxAmount: 0, discount: 0, total: price,
       quoteToken: `proof-${b.providerId}-${b.serviceId}`, quoteValidSeconds: 300 });
   }
+  if (m === 'POST' && u === '/auth/register/start') return json({ registrationId: 'reg-'.padEnd(32, 'x'), mobile: b.mobile, otpMode: 'local', expiresInSeconds: 300, resendInSeconds: 30, devOtp: '123456' });
+  if (m === 'POST' && u === '/auth/otp/request') return b.mobile === '9000000000'
+    ? json({ error: 'This mobile number is not registered. Please create an account.', code: 'NOT_REGISTERED' }, 404)
+    : json({ message: 'OTP sent', otpMode: 'local', expiresInSeconds: 300, resendInSeconds: 30 });
   if (m === 'PUT') return json({});
   return json([]);
 };
