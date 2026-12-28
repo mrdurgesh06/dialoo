@@ -47,8 +47,9 @@ public class NearbyController {
       "AND ((p.latitude BETWEEN ? AND ? AND p.longitude BETWEEN ? AND ?) OR (l.updated_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? SECOND) AND l.latitude BETWEEN ? AND ? AND l.longitude BETWEEN ? AND ?)) " +
       "AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.provider_id=p.id AND b.status IN ('ON_THE_WAY','IN_PROGRESS'))");
     List<Object> args = new ArrayList<>(List.of(bb[0], bb[1], bb[2], bb[3], fresh, bb[0], bb[1], bb[2], bb[3]));
-    if (categoryId != null) { sb.append(" AND p.category_id=?"); args.add(categoryId); }
-    if (categorySlug != null && !categorySlug.isBlank()) { sb.append(" AND c.slug=?"); args.add(categorySlug.trim()); }
+    // Partners in several categories match any of them; category/category_slug in the reply stay the primary category.
+    if (categoryId != null) { sb.append(" AND EXISTS (SELECT 1 FROM provider_categories pcx WHERE pcx.provider_id=p.id AND pcx.status='ACTIVE' AND pcx.category_id=?)"); args.add(categoryId); }
+    if (categorySlug != null && !categorySlug.isBlank()) { sb.append(" AND EXISTS (SELECT 1 FROM provider_categories pcx JOIN categories cx ON cx.id=pcx.category_id WHERE pcx.provider_id=p.id AND pcx.status='ACTIVE' AND cx.slug=?)"); args.add(categorySlug.trim()); }
     sb.append(" LIMIT 500");
 
     List<Map<String, Object>> out = new ArrayList<>();

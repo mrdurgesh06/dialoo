@@ -34,7 +34,7 @@ public class CatalogController {
 
   @GetMapping("/categories") public List<Map<String, Object>> categories() {
     return db.queryForList("SELECT c.id,c.name,c.name_hi,c.slug,c.icon,c.description,c.description_hi,c.is_featured,c.eta_minutes,c.base_visit_fee," +
-      "(SELECT COUNT(*) FROM providers p WHERE p.category_id=c.id AND p.status='APPROVED') AS provider_count " +
+      "(SELECT COUNT(DISTINCT p.id) FROM provider_categories pc JOIN providers p ON p.id=pc.provider_id WHERE pc.category_id=c.id AND pc.status='ACTIVE' AND p.status='APPROVED' AND p.deleted_at IS NULL) AS provider_count " +
       "FROM categories c WHERE c.active=TRUE ORDER BY c.display_order,c.name");
   }
 
@@ -106,7 +106,7 @@ public class CatalogController {
     List<Object> args = new ArrayList<>();
     if (geo) { args.add(lat); args.add(lat); args.add(lng); }
     StringBuilder sb = new StringBuilder("SELECT v.*, " + distance + " AS distance_km");
-    if (serviceId != null) sb.append(", offer.price AS selected_service_price, pricing.pricing_type, pricing.unit_label");
+    if (serviceId != null) sb.append(", offer.price AS selected_service_price, pricing.pricing_type, pricing.unit_label, offer.pricing_model AS selected_pricing_model, offer.visit_charge AS selected_visit_charge, COALESCE(offer_detail.duration_minutes,pricing.duration_minutes) AS selected_duration_minutes, offer_detail.experience_years AS selected_experience_years, offer_detail.materials_included AS selected_materials_included");
     if (categoryComparison) sb.append(", category_rates.bookable_rate");
     sb.append(" FROM v_provider_search v");
     if (categoryComparison) {
@@ -126,7 +126,7 @@ public class CatalogController {
       }
       sb.append(String.join(" OR ",predicates)).append(" GROUP BY provider_id) category_rates ON category_rates.provider_id=v.id");
     }
-    if (serviceId != null) sb.append(" JOIN v_bookable_service_offers offer ON offer.provider_id=v.id AND offer.service_id=? JOIN services pricing ON pricing.id=offer.service_id");
+    if (serviceId != null) sb.append(" JOIN v_bookable_service_offers offer ON offer.provider_id=v.id AND offer.service_id=? JOIN services pricing ON pricing.id=offer.service_id JOIN provider_services offer_detail ON offer_detail.provider_id=offer.provider_id AND offer_detail.service_id=offer.service_id");
     sb.append(" WHERE 1=1");
     if (serviceId != null) args.add(serviceId);
     sb.append(locationRateCondition(location,args));
@@ -137,8 +137,9 @@ public class CatalogController {
       args.add(lat);args.add(lat);args.add(lng);
     }
     if (minExperience != null) { sb.append(" AND v.years_experience>=?"); args.add(minExperience); }
-    if (categoryId != null) { sb.append(" AND v.category_id=?"); args.add(categoryId); }
-    if (categorySlug != null && !categorySlug.isBlank()) { sb.append(" AND v.category_slug=?"); args.add(categorySlug); }
+    // A partner matches every category they work in; category/category_slug in each row stay the primary category.
+    if (categoryId != null) { sb.append(" AND EXISTS (SELECT 1 FROM provider_categories pcx WHERE pcx.provider_id=v.id AND pcx.status='ACTIVE' AND pcx.category_id=?)"); args.add(categoryId); }
+    if (categorySlug != null && !categorySlug.isBlank()) { sb.append(" AND EXISTS (SELECT 1 FROM provider_categories pcx JOIN categories cx ON cx.id=pcx.category_id WHERE pcx.provider_id=v.id AND pcx.status='ACTIVE' AND cx.slug=?)"); args.add(categorySlug); }
     if (cityId != null) { sb.append(" AND v.city_id=?"); args.add(cityId); }
     if (city != null && !city.isBlank()) { sb.append(" AND LOWER(v.city)=LOWER(?)"); args.add(city.trim()); }
     if (q != null && !q.isBlank()) {
@@ -206,7 +207,18 @@ public class CatalogController {
     Map<String, Object> out = new java.util.LinkedHashMap<>(rows.get(0));
     profiles.addPartnerArtwork(List.of(out),"id","photo_url");
     out.remove("user_id");
-    out.put("services", db.queryForList("SELECT s.id,s.name,s.name_hi,ps.price,s.duration_minutes,s.pricing_type,s.unit_label FROM v_bookable_service_offers ps JOIN services s ON s.id=ps.service_id WHERE ps.provider_id=? ORDER BY ps.price", id));
+    out.put("services", db.queryForList("""
+        SELECT s.id,s.name,s.name_hi,ps.price,COALESCE(d.duration_minutes,s.duration_minutes) AS duration_minutes,s.pricing_type,s.unit_label,
+               ps.pricing_model,ps.visit_charge,d.materials_included,d.notes,d.experience_years,
+               c.id AS category_id,c.name AS category,c.name_hi AS category_hi
+        FROM v_bookable_service_offers ps JOIN services s ON s.id=ps.service_id JOIN categories c ON c.id=s.category_id
+        JOIN provider_services d ON d.provider_id=ps.provider_id AND d.service_id=ps.service_id
+        WHERE ps.provider_id=? ORDER BY c.name, ps.price
+        """, id));
+    out.put("categories", db.queryForList("""
+        SELECT c.id,c.name,c.name_hi,c.slug,c.icon,pc.is_primary FROM provider_categories pc JOIN categories c ON c.id=pc.category_id
+        WHERE pc.provider_id=? AND pc.status='ACTIVE' AND c.active=TRUE ORDER BY pc.is_primary DESC,c.display_order,c.name
+        """, id));
     var reviews = db.queryForList("""
         SELECT id,rating,comment,provider_response,created_at FROM reviews
         WHERE provider_id=? AND status='PUBLISHED' ORDER BY created_at DESC,id DESC LIMIT 10

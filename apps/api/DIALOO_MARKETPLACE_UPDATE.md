@@ -4,12 +4,14 @@ This update ships in phases. Each phase is tested on its own and committed separ
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Verified registration, OTP purposes, OTP login for registered numbers only, password reset, completing legacy accounts, new auth screens | **Done** (this document) |
-| 2 | Partners in many categories and services, partner pricing models per service, migrating single-category partners | Planned |
+| 1 | Verified registration, OTP purposes, OTP login for registered numbers only, password reset, completing legacy accounts, new auth screens | **Done** (Part A below) |
+| 2 | Partners in many categories and services, partner pricing models per service, migrating single-category partners | **Done** (Part B below) |
 | 3 | Partner onboarding wizard, the "My Services & Pricing" module, partner discovery and comparison in booking, Admin catalogue and partner-offering modules | Planned |
 | 4 | Updating the Flutter app (`G:\Narayanix\Dialoo_App`, kept local) to the new flows | Planned |
 
 ---
+
+# Part A: Phase 1, verified registration
 
 ## 1. The problem that was fixed
 
@@ -186,3 +188,83 @@ The user chose this option (enforce now; block incomplete accounts until complet
 3. Keep `OTP_DEV_MODE=false` in production.
 4. MSG91 widget mode needs no new settings. If MSG91 uses an IP allow-list, it must still include the API's outbound IPs (as today).
 5. Let support know: legacy OTP-only customers will be asked to complete their account once. Old-app users cannot create accounts until the Flutter update ships.
+
+---
+
+# Part B: Phase 2, partners in many categories, partner pricing per service
+
+## B1. What changed
+
+- A Dialoo Partner can work in several categories (up to 10) and offer any active service of those categories from the Admin master catalogue. Partners cannot invent services.
+- For each service the partner sets their own offer: price, pricing model, visit charge, duration, whether materials are included, notes, experience in that service, and whether they are available for it right now.
+- The partner's visit charge is priced on the server and added to the checkout quote. The client never sends prices.
+- Existing single-category partners are migrated with no data loss, and their offers stay exactly as bookable as before.
+
+## B2. Data model (Flyway V57, additive; manual rollback `db/rollback/U57__multi_category_partners.sql`)
+
+| Change | Details |
+|---|---|
+| `provider_categories` (new) | `provider_id`, `category_id`, `is_primary`, `status` (ACTIVE / INACTIVE), `source` (PARTNER, ADMIN, LEGACY_PRIMARY, LEGACY_OFFER), timestamps. Unique per partner and category. |
+| Backfill | Every partner's `providers.category_id` becomes their primary category (LEGACY_PRIMARY). A category in which a partner already had an offer is added as LEGACY_OFFER, so no existing offer stops being bookable. |
+| `providers.category_id` | Kept. It always holds the primary category, so older clients and reports keep working. |
+| `services.requires_qualification` | New Admin flag, default off. When on, a partner's offer is bookable only after their qualification is VERIFIED. |
+| `provider_services` new columns | `pricing_model`, `visit_charge` (default 0), `duration_minutes`, `materials_included`, `notes` (≤500), `experience_years`, `available` (default on), `qualification_status` (NOT_REQUIRED, PENDING, VERIFIED, REJECTED), `qualification_note`, `updated_at`. CHECK constraints bound every value. `pricing_model` is backfilled from the service's billing basis; prices are untouched. |
+| `booking_price_snapshots` | Adds `pricing_model` and `partner_visit_charge`, so each booking keeps the terms the customer agreed to even if the partner changes their offer later. |
+| `v_bookable_service_offers` | An offer is bookable only if it is enabled and available, the service and its category are active, the partner works in that category (ACTIVE), the qualification is verified where required, and the price is inside the Admin bounds (or has an approved exception). The view now also returns `pricing_model` and `visit_charge`. |
+
+## B3. Pricing models
+
+The Admin still decides how a service is billed (`services.pricing_type`), and the checkout engine prices that basis unchanged. The partner picks a pricing model that fits it:
+
+| Admin billing basis | Partner pricing models | Meaning |
+|---|---|---|
+| FIXED_PRICE | FIXED, STARTING_FROM | A fixed price, or a starting price where extra work needs the customer's approval (existing additional-work flow). |
+| HOURLY | PER_HOUR | The price is an hourly rate; billable minutes follow the service settings. |
+| UNIT_BASED | PER_UNIT | The price is per unit. |
+| INSPECTION_QUOTE | INSPECTION, CUSTOM_QUOTE | The price is the inspection/visit fee; the final price is quoted after inspection and needs the customer's approval. The partner's visit charge must be 0 here, so the visit is never billed twice. CUSTOM_QUOTE may be enabled at price 0. |
+
+Rules the server enforces:
+- A model that doesn't fit the basis is refused ("This pricing model does not fit this service.").
+- The price must be at least 0 with at most 2 decimals, and above 0 to enable the offer (except CUSTOM_QUOTE). It must sit inside the Admin minimum and maximum, or have an approved price exception (unchanged from before).
+- Visit charge: 0–5000. Duration: 5 minutes – 7 days. Experience: 0–70 years. Notes: up to 500 characters.
+- Visit fee on the quote = the location's travel charge (Admin) + the partner's visit charge.
+- A change to the price, the on/off switch, the model, the visit charge or availability moves the offer's `pricing_version`. A checkout quote signed for the old version is then refused, so price changes apply to future bookings only. Bookings already made keep their snapshot.
+
+## B4. API changes (all backward compatible)
+
+| Endpoint | Change |
+|---|---|
+| `POST /providers/apply` | Optional `categoryIds[]` beside `categoryId` (still required; it is the primary). `serviceIds` are accepted only from the chosen categories; others are ignored. New offers get the default model for their basis and PENDING qualification where required. |
+| `GET /provider/me` | Adds `categories[]`. `category`, `category_hi` and `category_icon` stay the primary category. |
+| `GET /provider/categories` (new) | Every active category with `selected`, `is_primary`, `service_count` and `listed_services`. |
+| `PUT /provider/categories` (new) | `{categoryIds[], primaryCategoryId?}`. A category left out becomes INACTIVE: its offers stop being bookable, but the partner's prices are kept if they add it back. The primary category is written to `providers.category_id`. |
+| `GET /provider/service-pricing` | Lists the services of every category the partner works in, not only the primary one. New fields: `listed`, `category_id`, `category`, `category_hi`, `category_icon`, `pricing_model`, `allowed_pricing_models`, `visit_charge`, `duration_minutes`, `materials_included`, `notes`, `experience_years`, `available`, `requires_qualification`, `qualification_status`. Existing fields are unchanged. |
+| `PUT /provider/service-pricing/{id}` | Still accepts `{price, enabled}`. Optional fields: `pricingModel`, `visitCharge`, `durationMinutes`, `materialsIncluded`, `notes`, `experienceYears`, `available`. A field left out keeps its stored value, so older apps don't wipe the newer details. The reply adds `pricingModel` and `bookable`. |
+| `DELETE /provider/service-pricing/{id}` (new) | Removes the service from the partner's services (audited as PARTNER_SERVICE_REMOVED). |
+| `GET /providers` (search) | The category filters (`categoryId`, `categorySlug`) match any active category of a partner. With `serviceId`, each row adds `selected_pricing_model`, `selected_visit_charge`, `selected_duration_minutes`, `selected_experience_years`, `selected_materials_included`. |
+| `GET /providers/{id}` | `services[]` adds the offer details and each service's category. Adds `categories[]`. |
+| `GET /categories` | `provider_count` counts partners in any of their categories. |
+| `GET /partners/nearby`, service-area check, Admin category counts | Use the partner's active categories. |
+| `POST /bookings` | Unchanged request. The booking's category is now the booked service's category (the primary category for a general visit), and the snapshot stores the pricing model and partner visit charge. |
+
+## B5. Compatibility
+
+- Older Flutter apps (2.3.3) keep working: scalar `category` / `category_slug` remain the primary category, service-pricing ids are still service ids, `{price, enabled}` updates still work and no longer reset the newer details, and pricing types are unchanged.
+- Until the Flutter update (phase 4), partners can only manage extra categories and the new offer details from the web app (phase 3 UI) or the API.
+
+## B6. Known limits and follow-ups
+
+- Admin review of partner qualifications, of LEGACY_OFFER categories and of new categories is part of the Admin modules in phase 3. Today, a category a partner adds is active immediately; services flagged `requires_qualification` stay unbookable until an Admin marks the qualification VERIFIED.
+- If an Admin turns on `requires_qualification` for a service later, existing offers for it stop being bookable until verified.
+
+## B7. Test results (phase 2)
+
+| Suite | Result |
+|---|---|
+| API, full `mvn test` with MySQL tests enabled (disposable MySQL 8.0 on 127.0.0.1:33306) | **173/173 pass, 0 skipped**, BUILD SUCCESS |
+| `PartnerMarketplaceMySqlTest` (new, 4 tests) | Pass. Covers: applying in several categories (services outside them ignored, primary kept in `providers.category_id`), listing services of every category, qualification gating, pricing model and visit-charge validation, the partner visit charge in the server quote, the offer version moving on price changes, older `{price, enabled}` updates keeping newer details, unavailable and removed offers, switching categories off and on with prices kept, changing the primary category, and the V57 backfill on an upgrade from V56. |
+| `PartnerOffersTest` (new, 2 tests) | Pass |
+| `MigrationUpgradeMySqlTest` | Pass on V57 (fresh install and upgrades) |
+| Web | Not affected in this phase (API only). The phase 3 UI will use the new endpoints. |
+
+Deployment: deploy the API. Flyway applies V57 on start (additive). Take a database backup beforehand, as for any release.

@@ -250,7 +250,7 @@ public class AdminController {
   // ---------------- Catalog ----------------
   @GetMapping("/categories") public List<Map<String, Object>> categories(Authentication a) {
     perm.require(a, "CATALOG_MANAGE");
-    return db.queryForList("SELECT c.*,(SELECT COUNT(*) FROM providers p WHERE p.category_id=c.id) AS providers,(SELECT COUNT(*) FROM services s WHERE s.category_id=c.id) AS services FROM categories c ORDER BY c.display_order,c.name");
+    return db.queryForList("SELECT c.*,(SELECT COUNT(DISTINCT pc.provider_id) FROM provider_categories pc WHERE pc.category_id=c.id AND pc.status='ACTIVE') AS providers,(SELECT COUNT(*) FROM services s WHERE s.category_id=c.id) AS services FROM categories c ORDER BY c.display_order,c.name");
   }
   @PostMapping("/categories") public Map<String, Object> addCategory(@Valid @RequestBody CategoryReq r, Authentication a, HttpServletRequest req) {
     perm.require(a, "CATALOG_MANAGE");

@@ -197,5 +197,19 @@
   "Enter your own full name.": "अपना असली पूरा नाम डालें।",
   "Enter a valid email address.": "सही ईमेल पता डालें।",
   "Use Create Account or Forgot password for this code.": "इस कोड के लिए अकाउंट बनाएँ या पासवर्ड भूल गए का उपयोग करें।",
-  "The verified number does not match this sign-up. Please start again.": "वेरिफ़ाई किया गया नंबर इस साइन-अप से मेल नहीं खाता। कृपया फिर से शुरू करें।"
+  "The verified number does not match this sign-up. Please start again.": "वेरिफ़ाई किया गया नंबर इस साइन-अप से मेल नहीं खाता। कृपया फिर से शुरू करें।",
+  "Choose at least one category.": "कम से कम एक श्रेणी चुनें।",
+  "Choose at most 10 categories.": "अधिकतम 10 श्रेणियाँ चुनें।",
+  "Duration must be between 5 minutes and 7 days.": "समय 5 मिनट से 7 दिन के बीच होना चाहिए।",
+  "Experience must be between 0 and 70 years.": "अनुभव 0 से 70 वर्ष के बीच होना चाहिए।",
+  "For inspection and quotation services the price is the visit fee. Set the visit charge to 0.": "जाँच और कोटेशन वाली सेवाओं में कीमत ही विज़िट शुल्क है। विज़िट शुल्क 0 रखें।",
+  "Notes can be at most 500 characters.": "नोट्स अधिकतम 500 अक्षरों के हो सकते हैं।",
+  "Price can have at most two decimal places.": "कीमत में दशमलव के बाद अधिकतम दो अंक हो सकते हैं।",
+  "Price cannot be negative.": "कीमत शून्य से कम नहीं हो सकती।",
+  "Set a price above 0 before enabling this service.": "इस सेवा को चालू करने से पहले 0 से अधिक कीमत रखें।",
+  "The main category must be one of the chosen categories.": "मुख्य श्रेणी चुनी गई श्रेणियों में से एक होनी चाहिए।",
+  "This pricing model does not fit this service.": "यह मूल्य तरीका इस सेवा के लिए सही नहीं है।",
+  "This service is not in your services.": "यह सेवा आपकी सेवाओं में नहीं है।",
+  "Visit charge can have at most two decimal places.": "विज़िट शुल्क में दशमलव के बाद अधिकतम दो अंक हो सकते हैं।",
+  "Visit charge must be between 0 and 5000.": "विज़िट शुल्क 0 से 5000 के बीच होना चाहिए।"
 }

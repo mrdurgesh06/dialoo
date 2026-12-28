@@ -61,7 +61,7 @@ public class LocationPricingController {
     return db.queryForList("""
       SELECT l.id,l.scope,c.name AS city_name,l.minimum_rate,l.recommended_rate,l.maximum_rate,l.travel_charge,
              l.materials_included,l.effective_from,l.effective_until
-      FROM providers p JOIN services s ON s.category_id=p.category_id
+      FROM providers p JOIN services s ON EXISTS (SELECT 1 FROM provider_categories pcx WHERE pcx.provider_id=p.id AND pcx.category_id=s.category_id AND pcx.status='ACTIVE')
       JOIN service_location_price_policies l ON l.service_id=s.id LEFT JOIN cities c ON c.id=l.anchor_city_id
       WHERE p.user_id=? AND p.deleted_at IS NULL AND s.id=? ORDER BY l.id DESC LIMIT 50
       """,user.id(actor),id);

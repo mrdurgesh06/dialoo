@@ -38,7 +38,7 @@ public class ServiceAreaService {
     int approved = 0, online = 0;
     boolean wantsCategory = categorySlug != null && !categorySlug.isBlank();
     if (area.covered() && wantsCategory) {
-      String base = "SELECT COUNT(*) FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.status='APPROVED' AND p.deleted_at IS NULL AND p.city_id=? AND c.slug=?";
+      String base = "SELECT COUNT(DISTINCT p.id) FROM providers p JOIN provider_categories pc ON pc.provider_id=p.id AND pc.status='ACTIVE' JOIN categories c ON c.id=pc.category_id WHERE p.status='APPROVED' AND p.deleted_at IS NULL AND p.city_id=? AND c.slug=?";
       approved = count(base, area.cityId(), categorySlug.trim());
       online = approved == 0 ? 0 : count(base + " AND p.available_now=TRUE", area.cityId(), categorySlug.trim());
     }

@@ -88,8 +88,11 @@ public class BookingService {
     String startCode = String.format("%04d", random.nextInt(10000));
     String tempCode = "T" + Long.toHexString(random.nextLong()).toUpperCase();
     Timestamp scheduled = parseDate(r.scheduledAt());
-    long categoryId = ((Number) p.get("category_id")).longValue();
     Long serviceId = r.serviceId();
+    // A partner may work in several categories: the booking belongs to the booked service's category (general visits to the primary one).
+    long categoryId = serviceId == null ? ((Number) p.get("category_id")).longValue()
+        : db.queryForList("SELECT category_id FROM services WHERE id=?", Long.class, serviceId).stream().findFirst()
+            .orElseThrow(() -> new IllegalArgumentException("This service is no longer available from this provider. Please choose another service."));
     // Booking for someone else: the recipient's name and number live only on this booking; the customer's profile is never touched.
     String contactName = blank(r.contactName()) ? (String) cu.get("full_name") : r.contactName().trim();
     String contactPhone = blank(r.contactPhone()) ? (String) cu.get("phone") : r.contactPhone().trim();
@@ -114,9 +117,9 @@ public class BookingService {
       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE),?,?,?,?,?,?,?,?,?,?)", args.toArray());
     db.update("""
       INSERT INTO booking_price_snapshots
-        (booking_id, provider_id, service_id, service_name, labour_amount, travel_amount, tax_amount, discount_amount, original_total, offer_version, policy_version, pricing_type, unit_rate, billable_minutes, unit_label, billable_units, inspection_fee_policy, inspection_scope_en, inspection_scope_hi, inspection_excluded_en, inspection_excluded_hi, billing_increment_minutes, location_policy_id, policy_city_id, tax_mode, tax_percent, tax_eligibility_id)
-      SELECT b.id, b.provider_id, b.service_id, s.name, b.service_amount, b.visit_fee, b.tax_amount, b.discount_amount, b.total_amount, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      FROM bookings b LEFT JOIN services s ON s.id=b.service_id WHERE b.id=?
+        (booking_id, provider_id, service_id, service_name, labour_amount, travel_amount, tax_amount, discount_amount, original_total, offer_version, policy_version, pricing_type, unit_rate, billable_minutes, unit_label, billable_units, inspection_fee_policy, inspection_scope_en, inspection_scope_hi, inspection_excluded_en, inspection_excluded_hi, billing_increment_minutes, location_policy_id, policy_city_id, tax_mode, tax_percent, tax_eligibility_id, pricing_model, partner_visit_charge)
+      SELECT b.id, b.provider_id, b.service_id, s.name, b.service_amount, b.visit_fee, b.tax_amount, b.discount_amount, b.total_amount, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ps.pricing_model, ps.visit_charge
+      FROM bookings b LEFT JOIN services s ON s.id=b.service_id LEFT JOIN provider_services ps ON ps.provider_id=b.provider_id AND ps.service_id=b.service_id WHERE b.id=?
       """, q.offerVersion(), q.policyVersion(), basis == null ? null : basis.type(),
       basis == null ? null : basis.rate(), basis == null ? null : basis.minutes(),
       basis == null ? null : basis.unit(), basis == null ? null : basis.quantity(),

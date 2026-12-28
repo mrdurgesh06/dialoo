@@ -17,7 +17,14 @@ import org.springframework.web.bind.annotation.*;
 public class ProviderController {
   public record Apply(@NotBlank @Size(max = 160) String businessName, @NotNull Long categoryId, @Size(max = 1000) String description,
       @NotBlank @Size(max = 500) String address, @NotBlank @Size(max = 100) String city, @NotNull @DecimalMin("0.0") BigDecimal priceFrom,
-      @Min(0) @Max(70) int yearsExperience, List<Long> serviceIds, Boolean emergencyAvailable, @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude) {}
+      @Min(0) @Max(70) int yearsExperience, List<Long> serviceIds, Boolean emergencyAvailable, @DecimalMin("-90") @DecimalMax("90") Double latitude, @DecimalMin("-180") @DecimalMax("180") Double longitude,
+      @Size(max = 10) List<Long> categoryIds) {
+    /** Older clients send one categoryId; newer ones may add more categories. categoryId is always the primary one. */
+    public Apply(String businessName, Long categoryId, String description, String address, String city, BigDecimal priceFrom, int yearsExperience,
+        List<Long> serviceIds, Boolean emergencyAvailable, Double latitude, Double longitude) {
+      this(businessName, categoryId, description, address, city, priceFrom, yearsExperience, serviceIds, emergencyAvailable, latitude, longitude, null);
+    }
+  }
   public record ProfileUpdate(@Size(max = 1000) String description, @DecimalMin("0.0") BigDecimal priceFrom, @Size(max = 500) String address, Boolean emergencyAvailable, @Min(0) @Max(7) Integer avatarIndex,
       @Size(min = 2, max = 160) String businessName, @Min(0) @Max(80) Integer yearsExperience,
       @DecimalMin("0.5") @DecimalMax("100") BigDecimal serviceRadiusKm, @Size(max = 300) String businessHours) {}
@@ -30,12 +37,24 @@ public class ProviderController {
     long uid = me.id(a);
     if (!db.queryForList("SELECT id FROM providers WHERE user_id=?", Long.class, uid).isEmpty()) throw new IllegalArgumentException("Provider application already exists");
     if (db.queryForList("SELECT id FROM categories WHERE id=? AND active=TRUE", Long.class, r.categoryId()).isEmpty()) throw new IllegalArgumentException("Choose a valid category");
+    var categories = new java.util.LinkedHashSet<Long>(); categories.add(r.categoryId());
+    if (r.categoryIds() != null) for (Long c : r.categoryIds()) if (c != null) categories.add(c);
+    if (categories.size() > com.narayanix.dialoo.service.PartnerOffers.MAX_CATEGORIES) throw new IllegalArgumentException("Choose at most 10 categories.");
+    for (Long c : categories) if (db.queryForList("SELECT id FROM categories WHERE id=? AND active=TRUE", Long.class, c).isEmpty()) throw new IllegalArgumentException("Choose a valid category");
     List<Long> city = db.queryForList("SELECT id FROM cities WHERE LOWER(name)=LOWER(?) LIMIT 1", Long.class, r.city().trim());
     String publicId = "DL-" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
     long pid = sql.insert("INSERT INTO providers(user_id,business_name,category_id,description,address,city,city_id,price_from,years_experience,status,public_id,emergency_available,verification_level,latitude,longitude) VALUES(?,?,?,?,?,?,?,?,?,'PENDING',?,?,'MOBILE_VERIFIED',?,?)",
       uid, r.businessName().trim(), r.categoryId(), r.description(), r.address().trim(), r.city().trim(), city.isEmpty() ? null : city.get(0), r.priceFrom(), r.yearsExperience(), publicId, Boolean.TRUE.equals(r.emergencyAvailable()), r.latitude(), r.longitude());
-    if (r.serviceIds() != null) for (Long sid : r.serviceIds()) {
-      db.update("INSERT IGNORE INTO provider_services(provider_id,service_id,price,offer_enabled) SELECT ?,s.id,s.base_price,(s.pricing_type='FIXED_PRICE') FROM services s WHERE s.id=? AND s.category_id=?", pid, sid, r.categoryId());
+    for (Long c : categories) db.update("INSERT INTO provider_categories(provider_id,category_id,is_primary,status,source) VALUES(?,?,?,'ACTIVE','PARTNER')", pid, c, c.equals(r.categoryId()));
+    // Services may only come from the chosen categories of the master catalogue; anything else is ignored.
+    String inCategories = String.join(",", java.util.Collections.nCopies(categories.size(), "?"));
+    if (r.serviceIds() != null) for (Long sid : new java.util.LinkedHashSet<>(r.serviceIds())) {
+      if (sid == null) continue;
+      var args = new java.util.ArrayList<Object>(List.of(pid, sid)); args.addAll(categories);
+      db.update("INSERT IGNORE INTO provider_services(provider_id,service_id,price,offer_enabled,pricing_model,qualification_status) " +
+        "SELECT ?,s.id,s.base_price,(s.pricing_type='FIXED_PRICE' AND s.base_price>0)," +
+        "CASE s.pricing_type WHEN 'HOURLY' THEN 'PER_HOUR' WHEN 'UNIT_BASED' THEN 'PER_UNIT' WHEN 'INSPECTION_QUOTE' THEN 'INSPECTION' ELSE 'FIXED' END," +
+        "IF(s.requires_qualification,'PENDING','NOT_REQUIRED') FROM services s WHERE s.id=? AND s.is_active=TRUE AND s.category_id IN (" + inCategories + ")", args.toArray());
     }
     db.update("UPDATE users SET role=IF(role='CUSTOMER','PROVIDER',role) WHERE id=?", uid);
     db.update("INSERT INTO provider_verifications(provider_id,verification_type,status) VALUES(?,'IDENTITY','PENDING')", pid);
@@ -48,7 +67,13 @@ public class ProviderController {
   @GetMapping("/provider/me") public Map<String, Object> mine(Authentication a) {
     var rows = db.queryForList("SELECT p.*,c.name category,c.name_hi category_hi,c.icon category_icon FROM providers p JOIN categories c ON c.id=p.category_id WHERE p.user_id=?", me.id(a));
     if (rows.isEmpty()) throw new IllegalArgumentException("No provider application exists for this account");
-    return rows.get(0);
+    var out = new java.util.LinkedHashMap<String, Object>(rows.get(0));
+    // category/category_hi/category_icon stay the primary category for older app versions.
+    out.put("categories", db.queryForList("""
+        SELECT c.id,c.name,c.name_hi,c.slug,c.icon,pc.is_primary,pc.status FROM provider_categories pc JOIN categories c ON c.id=pc.category_id
+        WHERE pc.provider_id=? AND pc.status='ACTIVE' ORDER BY pc.is_primary DESC,c.display_order,c.name
+        """, out.get("id")));
+    return out;
   }
 
   @PatchMapping("/provider/me") public Map<String, Object> update(@Valid @RequestBody ProfileUpdate r, Authentication a) {

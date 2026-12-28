@@ -64,7 +64,11 @@ public class PricingService {
         + ":" + basis.minutes() + ":" + basis.unit() + ":" + basis.quantity() + (quote.inspection() == null ? "" : ":" + quote.inspection().feePolicy());
   }
 
-  record OfferRate(BigDecimal price, long offerVersion, long policyVersion, Basis basis, InspectionPolicy inspection) {
+  /** visitCharge is the partner's own visit charge for this offer (0 when none). */
+  record OfferRate(BigDecimal price, long offerVersion, long policyVersion, Basis basis, InspectionPolicy inspection, BigDecimal visitCharge) {
+    OfferRate(BigDecimal price, long offerVersion, long policyVersion, Basis basis, InspectionPolicy inspection) {
+      this(price,offerVersion,policyVersion,basis,inspection,BigDecimal.ZERO);
+    }
     OfferRate(BigDecimal price, long offerVersion, long policyVersion) {
       this(price,offerVersion,policyVersion,new Basis("FIXED_PRICE",price,null,null,null),null);
     }
@@ -231,11 +235,12 @@ public class PricingService {
     Long locationExceptionId=null;
     Long offerVersion = null;
     Long policyVersion = null;
+    BigDecimal partnerVisit = BigDecimal.ZERO;
     if (serviceId == null) {
       service = db.queryForObject("SELECT price_from FROM providers WHERE id=?", BigDecimal.class, providerId);
     } else {
       var prices = db.query("""
-        SELECT o.price,o.pricing_version,o.pricing_policy_version,s.pricing_type,s.estimated_billable_minutes,
+        SELECT o.price,o.pricing_version,o.pricing_policy_version,o.visit_charge,s.pricing_type,s.estimated_billable_minutes,
                s.min_billable_minutes,s.billing_increment_minutes,s.unit_label,s.min_billable_units,s.inspection_fee_policy,s.inspection_scope_en,s.inspection_scope_hi,
                s.inspection_excluded_en,s.inspection_excluded_hi
         FROM v_bookable_service_offers o JOIN services s ON s.id=o.service_id
@@ -247,7 +252,8 @@ public class PricingService {
             row.getString("unit_label"), unitQuantity(row.getBigDecimal("min_billable_units"),requestedQuantity)),
           "INSPECTION_QUOTE".equals(row.getString("pricing_type")) ? new InspectionPolicy(
             row.getString("inspection_fee_policy"),row.getString("inspection_scope_en"),row.getString("inspection_scope_hi"),
-            row.getString("inspection_excluded_en"),row.getString("inspection_excluded_hi")) : null), providerId, serviceId);
+            row.getString("inspection_excluded_en"),row.getString("inspection_excluded_hi")) : null,
+          row.getBigDecimal("visit_charge") == null ? BigDecimal.ZERO : row.getBigDecimal("visit_charge")), providerId, serviceId);
       if (prices.isEmpty()) throw new IllegalArgumentException("This service is no longer available from this provider. Please choose another service.");
       var offer = prices.getFirst();
       if (!withinLocationBounds(offer.price(),location)) {
@@ -264,12 +270,15 @@ public class PricingService {
       service = amount(basis);
       offerVersion = offer.offerVersion();
       policyVersion = offer.policyVersion();
+      partnerVisit = offer.visitCharge() == null ? BigDecimal.ZERO : offer.visitCharge();
     }
     if ((requestedMinutes != null && (basis == null || !"HOURLY".equals(basis.type()))) ||
         (requestedQuantity != null && (basis == null || !"UNIT_BASED".equals(basis.type())))) {
       throw new IllegalArgumentException("Requested billing basis does not apply to this service.");
     }
-    BigDecimal visit = location == null ? BigDecimal.ZERO : location.travel();
+    // Visit fee = the location's travel charge (Admin) + the partner's own visit charge for this offer.
+    // The partner charge is part of the offer version, so a quote token cannot outlive a change to it.
+    BigDecimal visit = (location == null || location.travel() == null ? BigDecimal.ZERO : location.travel()).add(partnerVisit);
     BigDecimal subtotal = service.add(visit);
     BigDecimal discount = BigDecimal.ZERO; String applied = null; String message = null;
     if (couponCode != null && !couponCode.isBlank()) {
